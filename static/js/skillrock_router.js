@@ -443,6 +443,10 @@
                     path.startsWith('/auth/') ||
                     path.startsWith('/auth/google') ||
                     path.startsWith('/auth/logout') ||
+                    path.startsWith('/login') ||
+                    path.startsWith('/signin') ||
+                    path.startsWith('/register') ||
+                    path.startsWith('/signup') ||
                     path.startsWith('/logout') ||
                     path.startsWith('/payment') ||
                     path.startsWith('/checkout') ||
