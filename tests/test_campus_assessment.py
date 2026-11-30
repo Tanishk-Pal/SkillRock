@@ -314,5 +314,146 @@ class TestCampusAssessmentSystem(unittest.TestCase):
         self.assertEqual(updated_att.grade_audit_trail[0]["old_score"], 2.0)
         self.assertEqual(updated_att.grade_audit_trail[0]["new_score"], 5.5)
 
+    # --------------------------------------------------------------------------
+    # 6. Manual Custom Subject Creation (Any Semester and Year)
+    # --------------------------------------------------------------------------
+    def test_manual_custom_subject_creation(self):
+        self._login_as(self.teacher)
+
+        # AJAX JSON creation
+        res = self.client.post("/teacher/subjects/create", json={
+            "name": "Cloud Native & Microservices",
+            "code": "CS308",
+            "year": "3",
+            "semester": 6,
+            "department": "Computer Science & Engineering",
+            "description": "Docker, Kubernetes, and Distributed Systems"
+        })
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["subject"]["name"], "Cloud Native & Microservices")
+        self.assertEqual(data["subject"]["year"], "3")
+        self.assertEqual(data["subject"]["semester"], 6)
+
+        # Verify persisted in database
+        sub = AcademicSubject.get_by_id(data["subject"]["id"])
+        self.assertIsNotNone(sub)
+        self.assertEqual(sub.code, "CS308")
+        self.assertEqual(sub.semester, 6)
+
+    # --------------------------------------------------------------------------
+    # 7. Easy Question Bank Creation (MCQ Radio Selector & Paragraph Mode)
+    # --------------------------------------------------------------------------
+    def test_question_bank_mcq_and_paragraph(self):
+        self._login_as(self.teacher)
+
+        # 1. Create MCQ Quiz with radio-option index (e.g. option 2 correct, index 1)
+        res_mcq = self.client.post("/teacher/questions/create", data={
+            "subject_id": str(self.subject.id),
+            "topic": "Graph Algorithms",
+            "question_type": "mcq",
+            "question_text": "What is the time complexity of Dijkstra with Min-Heap?",
+            "marks": "3.0",
+            "option_text": ["O(V^2)", "O((V+E) log V)", "O(V*E)", "O(E log E)"],
+            "correct_option_index": "1",
+            "is_ajax": "1"
+        })
+        self.assertEqual(res_mcq.status_code, 200)
+        mcq_data = res_mcq.get_json()
+        self.assertTrue(mcq_data["success"])
+        q_mcq = AcademicQuestion.get_by_id(mcq_data["question"]["id"])
+        self.assertIsNotNone(q_mcq)
+        self.assertEqual(q_mcq.correct_answers, ["opt_2"])
+        self.assertEqual(len(q_mcq.options), 4)
+
+        # 2. Create Paragraph / Descriptive Question (no options, with rubric)
+        res_para = self.client.post("/teacher/questions/create", data={
+            "subject_id": str(self.subject.id),
+            "topic": "System Design",
+            "question_type": "paragraph",
+            "question_text": "Explain the CAP theorem and trade-offs between consistency and availability in partition networks.",
+            "marks": "5.0",
+            "evaluation_rubric": "Define Consistency, Availability, Partition Tolerance; give DynamoDB and Spanner examples.",
+            "is_ajax": "1"
+        })
+        self.assertEqual(res_para.status_code, 200)
+        para_data = res_para.get_json()
+        self.assertTrue(para_data["success"])
+        q_para = AcademicQuestion.get_by_id(para_data["question"]["id"])
+        self.assertIsNotNone(q_para)
+        self.assertEqual(q_para.question_type, "paragraph")
+        self.assertEqual(len(q_para.options), 0)
+        self.assertIn("DynamoDB and Spanner", q_para.evaluation_rubric)
+
+    # --------------------------------------------------------------------------
+    # 8. Highlighted Published Tests on /test-series
+    # --------------------------------------------------------------------------
+    def test_highlighted_published_tests_on_test_series(self):
+        # Teacher publishes assessment with results not yet published
+        self.assessment.status = CollegeAssessment.STATUS_PUBLISHED
+        self.assessment.result_published = False
+        self.assessment.save()
+
+        # Student visits /test-series
+        self._login_as(self.student)
+        res = self.client.get("/test-series")
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+
+        # Highlighted section must be visible with test title and CTA
+        self.assertIn("Live Faculty Tests", html)
+        self.assertIn(self.assessment.title, html)
+        self.assertIn("Start Test Now", html)
+
+    # --------------------------------------------------------------------------
+    # 9. Student Report Document (Name, Semester, Enrollment, Subject, Marks) + WhatsApp
+    # --------------------------------------------------------------------------
+    def test_student_document_export_csv_and_whatsapp(self):
+        # Create an attempt with roll number and semester
+        att = CollegeAssessmentAttempt({
+            "user_id": str(self.student.id),
+            "user_name": self.student.name,
+            "user_email": self.student.email,
+            "roll_number": "ENR-2026-CS104",
+            "enrollment": "ENR-2026-CS104",
+            "semester": 2,
+            "assessment_id": str(self.assessment.id),
+            "assessment_title": self.assessment.title,
+            "subject_id": str(self.subject.id),
+            "subject_name": self.subject.name,
+            "status": CollegeAssessmentAttempt.STATUS_SUBMITTED,
+            "score": 25.5,
+            "max_score": 30.0,
+            "percentage": 85.0,
+            "is_passed": True,
+            "submitted_at": datetime.now(timezone.utc)
+        }).save()
+
+        self._login_as(self.teacher)
+
+        # 1. Test CSV/Excel Export
+        res_csv = self.client.get(f"/teacher/assessments/{self.assessment.id}/export-csv")
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn("text/csv", res_csv.content_type)
+        content = res_csv.get_data(as_text=True)
+
+        # Verify UTF-8 BOM for Microsoft Excel
+        self.assertTrue(content.startswith("\ufeff"))
+        # Verify required header format: Name, Semester, Enrollment, Subject, Marks
+        self.assertIn("Name,Semester,Enrollment,Subject,Marks", content)
+        # Verify student record in exact requested columns
+        self.assertIn("Rohan Student", content)
+        self.assertIn("ENR-2026-CS104", content)
+        self.assertIn("25.5", content)
+
+        # 2. Test WhatsApp Summary Share
+        res_wa = self.client.get(f"/teacher/assessments/{self.assessment.id}/whatsapp-share")
+        self.assertEqual(res_wa.status_code, 302)
+        location = res_wa.headers["Location"]
+        self.assertTrue(location.startswith("https://api.whatsapp.com/send?text="))
+        self.assertIn("SkillRock", location)
+        self.assertIn("Performance", location)
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ import csv
 import io
 import subprocess
 import sys
+import urllib.parse
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, Response
@@ -18,7 +19,7 @@ from flask_login import login_required, current_user
 from models.academic_assessment import (
     AcademicSubject, AcademicQuestion, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum
 )
-from models.mongo import get_db, _to_obj_id, slugify
+from models.mongo import get_db, _to_obj_id, slugify, User
 
 teacher_bp = Blueprint("teacher", __name__, url_prefix="/teacher")
 
@@ -89,8 +90,75 @@ def assessments_dashboard():
 
 
 # ==============================================================================
-# MULTI-STEP TEST CREATION & MANAGEMENT WIZARD
+# SUBJECT MANAGEMENT & MULTI-STEP TEST CREATION WIZARD
 # ==============================================================================
+
+@teacher_bp.route("/subjects/create", methods=["POST"])
+@login_required
+def subject_create():
+    """Allows teachers to manually add any custom academic subject for any semester and year."""
+    _require_teacher_or_admin()
+    if request.is_json:
+        data = request.get_json() or {}
+        name = data.get("name", "").strip()
+        code = data.get("code", "").strip()
+        year = str(data.get("year", "1")).strip()
+        semester = int(data.get("semester", 1))
+        department = data.get("department", "Computer Science & Engineering").strip()
+        description = data.get("description", "").strip()
+        is_ajax = True
+    else:
+        name = request.form.get("name", "").strip()
+        code = request.form.get("code", "").strip()
+        year = str(request.form.get("year", "1")).strip()
+        try:
+            semester = int(request.form.get("semester", 1))
+        except (ValueError, TypeError):
+            semester = 1
+        department = request.form.get("department", "Computer Science & Engineering").strip()
+        description = request.form.get("description", "").strip()
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.form.get("is_ajax") == "1"
+
+    if not name:
+        if is_ajax:
+            return jsonify({"success": False, "error": "Subject name is required."}), 400
+        flash("Subject name is required.", "danger")
+        return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
+
+    subject = AcademicSubject.create_custom_subject(
+        name=name,
+        code=code,
+        year=year,
+        semester=semester,
+        department=department,
+        teacher_id=current_user.id,
+        teacher_name=current_user.name,
+        description=description
+    )
+
+    if not subject:
+        if is_ajax:
+            return jsonify({"success": False, "error": "Failed to create or save custom subject."}), 400
+        flash("Failed to create subject.", "danger")
+        return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
+
+    if is_ajax:
+        return jsonify({
+            "success": True,
+            "message": f"Subject '{subject.name}' ({subject.code}) created successfully!",
+            "subject": {
+                "id": str(subject.id),
+                "name": subject.name,
+                "code": subject.code,
+                "year": str(subject.year),
+                "semester": int(subject.semester),
+                "department": subject.department
+            }
+        })
+
+    flash(f"🎉 Custom subject '{subject.name}' ({subject.code}) created for Year {subject.year}, Semester {subject.semester}!", "success")
+    return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
+
 
 @teacher_bp.route("/assessments/create", methods=["GET", "POST"])
 @login_required
@@ -112,13 +180,33 @@ def assessment_create():
         description = request.form.get("description", "").strip()
         subject_id = request.form.get("subject_id", "").strip()
         academic_year = request.form.get("academic_year", "1").strip()
-        semester = int(request.form.get("semester", 1))
+        try:
+            semester = int(request.form.get("semester", 1))
+        except (ValueError, TypeError):
+            semester = 1
         department = request.form.get("department", "Computer Science & Engineering").strip()
         class_section = request.form.get("class_section", "All Sections").strip()
         assessment_type = request.form.get("assessment_type", "Unit Test").strip()
         duration_minutes = int(request.form.get("duration_minutes", 45))
         total_marks = float(request.form.get("total_marks", 30.0))
         passing_marks = float(request.form.get("passing_marks", 12.0))
+
+        # Handle on-the-fly custom subject creation if requested
+        if subject_id == "__new__" or request.form.get("custom_subject_name"):
+            new_name = request.form.get("custom_subject_name", "").strip()
+            if new_name:
+                new_code = request.form.get("custom_subject_code", "").strip()
+                custom_sub = AcademicSubject.create_custom_subject(
+                    name=new_name,
+                    code=new_code,
+                    year=academic_year,
+                    semester=semester,
+                    department=department,
+                    teacher_id=current_user.id,
+                    teacher_name=current_user.name
+                )
+                if custom_sub:
+                    subject_id = str(custom_sub.id)
 
         # Schedule
         exam_date = request.form.get("exam_date", datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
@@ -250,58 +338,116 @@ def assessment_publish_results(aid):
 
 
 # ==============================================================================
-# QUESTION BANK MANAGEMENT
+# QUESTION BANK MANAGEMENT (MCQ & PARAGRAPH / DESCRIPTIVE)
 # ==============================================================================
 
 @teacher_bp.route("/questions/create", methods=["POST"])
 @login_required
 def question_create():
-    """Adds a new question to the reusable Question Bank."""
+    """Adds a new question to the reusable Question Bank (supports MCQ & Paragraph questions)."""
     _require_teacher_or_admin()
-    subject_id = request.form.get("subject_id", "").strip()
-    topic = request.form.get("topic", "General").strip()
-    question_text = request.form.get("question_text", "").strip()
-    question_type = request.form.get("question_type", AcademicQuestion.TYPE_MCQ).strip()
-    difficulty = request.form.get("difficulty", "Intermediate").strip()
-    marks = float(request.form.get("marks", 2.0))
-    negative_marks = float(request.form.get("negative_marks", 0.0))
-    explanation = request.form.get("explanation", "").strip()
+    is_ajax = request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.form.get("is_ajax") == "1"
+
+    if request.is_json:
+        data = request.get_json() or {}
+        subject_id = str(data.get("subject_id", "")).strip()
+        topic = data.get("topic", "General").strip()
+        question_text = data.get("question_text", "").strip()
+        question_type = data.get("question_type", AcademicQuestion.TYPE_MCQ).strip()
+        difficulty = data.get("difficulty", "Intermediate").strip()
+        try:
+            marks = float(data.get("marks", 2.0))
+        except (ValueError, TypeError):
+            marks = 2.0
+        try:
+            negative_marks = float(data.get("negative_marks", 0.0))
+        except (ValueError, TypeError):
+            negative_marks = 0.0
+        explanation = data.get("explanation", "").strip()
+        evaluation_rubric = data.get("evaluation_rubric", "").strip() or data.get("model_answer", "").strip()
+        options_raw = data.get("options", [])
+        correct_answers = data.get("correct_answers", [])
+        coding_language = data.get("coding_language", "python")
+        coding_starter_code = data.get("coding_starter_code", "")
+        coding_sample_input = data.get("coding_sample_input", "")
+        coding_sample_output = data.get("coding_sample_output", "")
+        coding_hidden_test_cases = data.get("coding_hidden_test_cases", [])
+    else:
+        subject_id = request.form.get("subject_id", "").strip()
+        topic = request.form.get("topic", "General").strip()
+        question_text = request.form.get("question_text", "").strip()
+        question_type = request.form.get("question_type", AcademicQuestion.TYPE_MCQ).strip()
+        difficulty = request.form.get("difficulty", "Intermediate").strip()
+        try:
+            marks = float(request.form.get("marks", 2.0))
+        except (ValueError, TypeError):
+            marks = 2.0
+        try:
+            negative_marks = float(request.form.get("negative_marks", 0.0))
+        except (ValueError, TypeError):
+            negative_marks = 0.0
+        explanation = request.form.get("explanation", "").strip()
+        evaluation_rubric = request.form.get("evaluation_rubric", "").strip() or request.form.get("model_answer", "").strip()
+
+        options_raw = request.form.getlist("option_text")
+        correct_answers = request.form.getlist("correct_answers")
+
+        # Radio-button option selector support (e.g. 0, 1, 2, 3)
+        correct_option_idx = request.form.get("correct_option_index")
+        if correct_option_idx is not None and correct_option_idx != "":
+            try:
+                c_idx = int(correct_option_idx)
+                correct_answers = [f"opt_{c_idx + 1}"]
+            except (ValueError, TypeError):
+                pass
+        elif not correct_answers and request.form.get("single_correct"):
+            correct_answers = [request.form.get("single_correct")]
+
+        coding_language = request.form.get("coding_language", "python")
+        coding_starter_code = request.form.get("coding_starter_code", "")
+        coding_sample_input = request.form.get("coding_sample_input", "")
+        coding_sample_output = request.form.get("coding_sample_output", "")
+        coding_hidden_test_cases = []
+        h_in = request.form.getlist("hidden_input")
+        h_out = request.form.getlist("hidden_output")
+        for i, o in zip(h_in, h_out):
+            if i.strip() or o.strip():
+                coding_hidden_test_cases.append({"input": i.strip(), "output": o.strip()})
+
+    if not question_text:
+        if is_ajax:
+            return jsonify({"success": False, "error": "Question statement / text is required."}), 400
+        flash("Question text is required.", "danger")
+        return redirect(request.referrer or url_for("teacher.assessments_dashboard", tab="questions"))
 
     subject = AcademicSubject.get_by_id(subject_id)
     subject_name = subject.name if subject else "General Subject"
 
-    # Options parsing for MCQs
+    # Format options for MCQs, or empty for Paragraph / Descriptive questions
     options = []
-    opt_texts = request.form.getlist("option_text")
-    for idx, ot in enumerate(opt_texts):
-        if ot.strip():
-            options.append({
-                "id": f"opt_{idx + 1}",
-                "text": ot.strip()
-            })
+    if question_type in [AcademicQuestion.TYPE_MCQ, AcademicQuestion.TYPE_MULTIPLE_SELECT, AcademicQuestion.TYPE_TRUE_FALSE]:
+        for idx, ot in enumerate(options_raw):
+            if isinstance(ot, dict):
+                t_val = ot.get("text", "").strip()
+                o_id = ot.get("id", f"opt_{idx + 1}")
+            else:
+                t_val = str(ot).strip()
+                o_id = f"opt_{idx + 1}"
+            if t_val:
+                options.append({"id": o_id, "text": t_val})
 
-    correct_answers = request.form.getlist("correct_answers")
-    if not correct_answers and request.form.get("single_correct"):
-        correct_answers = [request.form.get("single_correct")]
-
-    # Coding question attributes
-    coding_language = request.form.get("coding_language", "python")
-    coding_starter_code = request.form.get("coding_starter_code", "")
-    coding_sample_input = request.form.get("coding_sample_input", "")
-    coding_sample_output = request.form.get("coding_sample_output", "")
-    coding_hidden_test_cases = []
-    h_in = request.form.getlist("hidden_input")
-    h_out = request.form.getlist("hidden_output")
-    for i, o in zip(h_in, h_out):
-        if i.strip() or o.strip():
-            coding_hidden_test_cases.append({"input": i.strip(), "output": o.strip()})
+        if not correct_answers and options:
+            correct_answers = [options[0]["id"]]
+    else:
+        # Paragraph / descriptive / short / long answer questions
+        options = []
 
     question = AcademicQuestion({
         "teacher_id": str(current_user.id),
         "teacher_name": current_user.name,
         "subject_id": subject_id,
         "subject_name": subject_name,
-        "topic": topic,
+        "topic": topic or "General",
         "question_text": question_text,
         "question_type": question_type,
         "difficulty": difficulty,
@@ -310,6 +456,7 @@ def question_create():
         "options": options,
         "correct_answers": correct_answers,
         "explanation": explanation,
+        "evaluation_rubric": evaluation_rubric,
         "coding_language": coding_language,
         "coding_starter_code": coding_starter_code,
         "coding_sample_input": coding_sample_input,
@@ -318,8 +465,23 @@ def question_create():
         "is_published": True
     })
     question.save()
+
+    if is_ajax:
+        return jsonify({
+            "success": True,
+            "message": f"Question added successfully to Question Bank!",
+            "question": {
+                "id": str(question.id),
+                "question_text": question.question_text,
+                "question_type": question.question_type,
+                "marks": question.marks,
+                "topic": question.topic,
+                "subject_name": question.subject_name
+            }
+        })
+
     flash(f"Question saved to Question Bank for {subject_name}!", "success")
-    return redirect(url_for("teacher.assessments_dashboard", tab="questions"))
+    return redirect(request.referrer or url_for("teacher.assessments_dashboard", tab="questions"))
 
 
 @teacher_bp.route("/questions/<qid>/delete", methods=["POST"])
@@ -389,7 +551,11 @@ def attempt_grade(attempt_id):
 @teacher_bp.route("/assessments/<aid>/export-csv")
 @login_required
 def assessment_export_csv(aid):
-    """Exports examination grades and attempt analytics to CSV."""
+    """
+    Exports student examination report to CSV / Excel compatible format.
+    Format: Name, Semester, Enrollment, Subject, Marks (plus totals, percentage, result, timestamp).
+    Includes UTF-8 BOM (\ufeff) for native, flawless display in Microsoft Excel.
+    """
     _require_teacher_or_admin()
     assessment = CollegeAssessment.get_by_id(aid)
     if not assessment:
@@ -397,35 +563,102 @@ def assessment_export_csv(aid):
 
     attempts = CollegeAssessmentAttempt.find_by_assessment(aid)
     output = io.StringIO()
+    # Write UTF-8 BOM so Microsoft Excel on Windows/Mac renders characters cleanly
+    output.write('\ufeff')
     writer = csv.writer(output)
+
+    # Exact required format: Name, Semester, Enrollment, Subject, Marks
     writer.writerow([
-        "Student Name", "Student Email", "Roll Number", "Status",
-        "Marks Obtained", "Maximum Marks", "Percentage", "Result",
-        "Warnings Count", "Time Taken (Seconds)", "Submitted At"
+        "Name", "Semester", "Enrollment", "Subject", "Marks",
+        "Total Marks", "Percentage", "Result", "Status", "Submitted At"
     ])
 
     for att in attempts:
+        # Determine enrollment number
+        enrollment = att.roll_number or getattr(att, "enrollment", "")
+        if not enrollment or enrollment.startswith("SKR-"):
+            if att.user_id:
+                u = User.get_by_id(att.user_id)
+                if u:
+                    u_uid = str(getattr(u, "id", ""))
+                    enrollment = getattr(u, "roll_number", getattr(u, "enrollment", getattr(u, "college", "") or f"ENR-{u_uid[:6]}"))
+            if not enrollment:
+                enrollment = f"ENR-{att.user_id[:6]}" if att.user_id else "N/A"
+
+        # Determine semester
+        sem_val = getattr(att, "semester", None) or getattr(assessment, "semester", None)
+        if not sem_val:
+            sem_val = f"Sem {int(assessment.academic_year) * 2 - 1}" if assessment.academic_year else "Sem 1"
+        else:
+            sem_val = f"Sem {sem_val}"
+
         writer.writerow([
             att.user_name,
-            att.user_email,
-            att.roll_number,
-            att.status,
-            att.score,
-            att.max_score,
-            f"{att.percentage}%",
+            sem_val,
+            enrollment,
+            assessment.subject_name,
+            round(att.score, 1),
+            round(assessment.total_marks or att.max_score, 1),
+            f"{att.percentage:.1f}%",
             "PASS" if att.is_passed else "FAIL",
-            att.warning_count,
-            att.time_taken_seconds,
-            att.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if att.submitted_at else "N/A"
+            att.status.capitalize(),
+            att.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if att.submitted_at else "In Progress"
         ])
 
     output.seek(0)
-    filename = f"grades_{assessment.subject_code}_{slugify(assessment.title)}.csv"
+    filename = f"Performance_{slugify(assessment.subject_name)}_{slugify(assessment.title)}.csv"
     return Response(
         output.getvalue(),
-        mimetype="text/csv",
+        mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment;filename={filename}"}
     )
+
+
+@teacher_bp.route("/assessments/<aid>/whatsapp-share")
+@login_required
+def assessment_whatsapp_share(aid):
+    """
+    Generates a structured, professional WhatsApp summary report of students who
+    attempted and submitted the test, and redirects to WhatsApp Web/Mobile App.
+    """
+    _require_teacher_or_admin()
+    assessment = CollegeAssessment.get_by_id(aid)
+    if not assessment:
+        abort(404)
+
+    attempts = CollegeAssessmentAttempt.find_by_assessment(aid)
+    submitted_attempts = [a for a in attempts if a.status in [CollegeAssessmentAttempt.STATUS_SUBMITTED, CollegeAssessmentAttempt.STATUS_EVALUATED]]
+
+    sem_val = getattr(assessment, "semester", None)
+    sem_str = f"Semester {sem_val}" if sem_val else f"Year {assessment.academic_year}"
+
+    msg = [
+        f"📊 *SkillRock Assessment Performance Report*",
+        f"━━━━━━━━━━━━━━━━━━",
+        f"📝 *Test:* {assessment.title}",
+        f"📚 *Subject:* {assessment.subject_name} ({assessment.subject_code})",
+        f"🎓 *Academic Scope:* {sem_str} | Year {assessment.academic_year}",
+        f"👥 *Total Submissions:* {len(submitted_attempts)}",
+        f"🎯 *Total Marks:* {assessment.total_marks}",
+        f"━━━━━━━━━━━━━━━━━━",
+        f"*Student Performance Summary:*"
+    ]
+
+    if not submitted_attempts:
+        msg.append("No student submissions recorded yet.")
+    else:
+        for idx, att in enumerate(submitted_attempts[:15], 1):
+            enr = att.roll_number or getattr(att, "enrollment", "N/A")
+            res = "✅ PASS" if att.is_passed else "❌ FAIL"
+            msg.append(f"{idx}. {att.user_name} | Roll: {enr} | Marks: {att.score}/{assessment.total_marks} ({att.percentage:.1f}%) {res}")
+        if len(submitted_attempts) > 15:
+            msg.append(f"... and {len(submitted_attempts) - 15} more student(s).")
+
+    msg.append("━━━━━━━━━━━━━━━━━━")
+    msg.append("📄 Download complete Excel/CSV student report from the SkillRock Faculty Dashboard.")
+
+    encoded_text = urllib.parse.quote("\n".join(msg))
+    return redirect(f"https://api.whatsapp.com/send?text={encoded_text}")
 
 
 # ==============================================================================
@@ -601,11 +834,14 @@ def student_take_assessment(assessment_slug):
         # Create new attempt with server-side authoritative deadline
         now = datetime.now(timezone.utc)
         deadline = now + timedelta(minutes=assessment.duration_minutes)
+        enrollment_id = getattr(current_user, "roll_number", getattr(current_user, "enrollment", getattr(current_user, "college", "") or f"ENR-{current_user.id:04d}"))
         active_attempt = CollegeAssessmentAttempt({
             "user_id": str(current_user.id),
             "user_name": current_user.name,
             "user_email": current_user.email,
-            "roll_number": getattr(current_user, "college", "") or f"SKR-{current_user.id[:6]}",
+            "roll_number": enrollment_id,
+            "enrollment": enrollment_id,
+            "semester": getattr(assessment, "semester", 1),
             "assessment_id": str(assessment.id),
             "assessment_title": assessment.title,
             "subject_id": str(assessment.subject_id),

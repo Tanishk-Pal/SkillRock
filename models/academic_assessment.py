@@ -6,6 +6,7 @@ and automated objective + teacher rubric evaluation.
 """
 
 from datetime import datetime, timezone, timedelta
+import re
 from bson import ObjectId
 from models.mongo import db, get_db, _to_obj_id, slugify
 
@@ -91,6 +92,60 @@ class AcademicSubject:
             query["department"] = department
         return cls.find_all(query)
 
+    @classmethod
+    def create_custom_subject(cls, name, code=None, year="1", semester=1, department="Computer Science & Engineering", teacher_id=None, teacher_name=None, description=""):
+        """
+        Allows faculty and teachers to manually add any custom academic subject
+        for any semester (1-8) and any year (1-4).
+        """
+        name = name.strip() if name else ""
+        if not name:
+            return None
+        year = str(year).strip()
+        if year not in ["1", "2", "3", "4"]:
+            year = "1"
+        try:
+            semester = int(semester)
+        except (ValueError, TypeError):
+            semester = 1
+        if semester < 1 or semester > 8:
+            semester = 1
+
+        # Check if subject with same name and year already exists
+        existing = cls.find_all({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}, "year": year})
+        if existing:
+            # If exists, update semester if needed and return
+            match = existing[0]
+            if semester and match.semester != semester:
+                match.semester = semester
+                match.save()
+            return match
+
+        if not code or not code.strip():
+            words = [w for w in re.split(r'[^a-zA-Z0-9]+', name) if w]
+            prefix = "".join(w[0].upper() for w in words[:4]) if words else "SUBJ"
+            code = f"{prefix}{year}0{semester}"
+        else:
+            code = code.strip().upper()
+
+        teacher_ids = [str(teacher_id)] if teacher_id else []
+        subject = cls({
+            "name": name,
+            "code": code,
+            "year": year,
+            "semester": semester,
+            "department": department or "Computer Science & Engineering",
+            "description": description or f"Academic curriculum for Year {year}, Semester {semester}.",
+            "teacher_ids": teacher_ids,
+            "teacher_name": teacher_name or "Department Faculty",
+            "icon": "book-open",
+            "is_active": True,
+            "created_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc)
+        })
+        subject.save()
+        return subject
+
     def delete(self):
         if not self._id:
             return False
@@ -109,6 +164,7 @@ class AcademicQuestion:
     TYPE_NUMERICAL = "numerical"
     TYPE_SHORT_ANSWER = "short_answer"
     TYPE_LONG_ANSWER = "long_answer"
+    TYPE_PARAGRAPH = "paragraph"
     TYPE_CODING = "coding"
 
     VALID_TYPES = [
@@ -119,6 +175,7 @@ class AcademicQuestion:
         TYPE_NUMERICAL,
         TYPE_SHORT_ANSWER,
         TYPE_LONG_ANSWER,
+        TYPE_PARAGRAPH,
         TYPE_CODING,
     ]
 
@@ -465,7 +522,9 @@ class CollegeAssessmentAttempt:
         self.user_id = str(self._data.get("user_id", ""))
         self.user_name = self._data.get("user_name", "")
         self.user_email = self._data.get("user_email", "")
-        self.roll_number = self._data.get("roll_number", "")
+        self.roll_number = self._data.get("roll_number", "") or self._data.get("enrollment", "")
+        self.enrollment = self.roll_number
+        self.semester = int(self._data.get("semester", 1))
         self.assessment_id = str(self._data.get("assessment_id", ""))
         self.assessment_title = self._data.get("assessment_title", "")
         self.subject_id = str(self._data.get("subject_id", ""))
@@ -571,6 +630,8 @@ class CollegeAssessmentAttempt:
             "user_name": self.user_name,
             "user_email": self.user_email,
             "roll_number": self.roll_number,
+            "enrollment": self.enrollment,
+            "semester": self.semester,
             "assessment_id": self.assessment_id,
             "assessment_title": self.assessment_title,
             "subject_id": self.subject_id,

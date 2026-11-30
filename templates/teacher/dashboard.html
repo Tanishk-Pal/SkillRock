@@ -154,7 +154,7 @@
                             {% endif %}
                         </td>
                         <td style="padding: 14px 12px; text-align: right;">
-                            <div style="display: inline-flex; align-items: center; gap: 8px;">
+                            <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
                                 {% if not t.result_published %}
                                 <form method="POST" action="{{ url_for('teacher.assessment_publish_results', aid=t.id) }}" style="display: inline;" onsubmit="return confirm('Publish examination results for {{ t.title }}?');">
                                     <button type="submit" class="btn btn-sm" style="background: rgba(168, 85, 247, 0.15); color: #C084FC; border: 1px solid rgba(168, 85, 247, 0.3); padding: 4px 10px; font-size: 0.76rem; font-weight: 700;">
@@ -162,8 +162,11 @@
                                     </button>
                                 </form>
                                 {% endif %}
-                                <a href="{{ url_for('teacher.assessment_export_csv', aid=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 0.76rem;" title="Download CSV Gradebook">
-                                    <i data-lucide="download" style="width: 13px; height: 13px;"></i> CSV
+                                <a href="{{ url_for('teacher.assessment_export_csv', aid=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 4px;" title="Download Student Performance Excel/CSV Document">
+                                    <i data-lucide="file-spreadsheet" style="width: 13px; height: 13px; color: #10B981;"></i> Excel/CSV
+                                </a>
+                                <a href="{{ url_for('teacher.assessment_whatsapp_share', aid=t.id) }}" target="_blank" class="btn btn-sm" style="background: rgba(37, 211, 102, 0.15); color: #25D366; border: 1px solid rgba(37, 211, 102, 0.35); padding: 4px 10px; font-size: 0.76rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;" title="Share Performance on WhatsApp">
+                                    <i data-lucide="share-2" style="width: 13px; height: 13px;"></i> WhatsApp
                                 </a>
                                 <form method="POST" action="{{ url_for('teacher.assessment_delete', aid=t.id) }}" style="display: inline;" onsubmit="return confirm('Remove assessment {{ t.title }}?');">
                                     <button type="submit" class="btn btn-sm" style="background: rgba(239, 68, 68, 0.12); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.25); padding: 4px 8px;">
@@ -241,9 +244,27 @@
     <!-- TAB 3: STUDENT SUBMISSIONS & GRADING -->
     {% if active_tab == 'submissions' %}
     <div style="background: var(--bg-card, #1E293B); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 24px; margin-bottom: 30px;">
-        <div style="font-size: 1.15rem; font-weight: 800; color: #FFFFFF; margin-bottom: 18px; display: flex; align-items: center; gap: 8px;">
-            <i data-lucide="check-square" style="color: #10B981; width: 20px; height: 20px;"></i>
-            <span>Student Assessment Attempts &amp; Scorecards</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+            <div style="font-size: 1.15rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="check-square" style="color: #10B981; width: 20px; height: 20px;"></i>
+                <span>Student Assessment Attempts &amp; Performance Records ({{ attempts|length }})</span>
+            </div>
+            
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                {% if tests %}
+                <!-- Quick Export dropdown if multiple tests -->
+                <div style="display: inline-flex; gap: 8px;">
+                    <a href="{{ url_for('teacher.assessment_export_csv', aid=tests[0].id) }}" class="btn btn-secondary btn-sm" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" title="Export Student Performance Document (Name, Semester, Enrollment, Subject, Marks)">
+                        <i data-lucide="file-spreadsheet" style="width: 14px; height: 14px; color: #10B981;"></i>
+                        <span>Download Excel/CSV</span>
+                    </a>
+                    <a href="{{ url_for('teacher.assessment_whatsapp_share', aid=tests[0].id) }}" target="_blank" class="btn btn-sm" style="background: rgba(37, 211, 102, 0.15); color: #25D366; border: 1px solid rgba(37, 211, 102, 0.35); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
+                        <i data-lucide="share-2" style="width: 14px; height: 14px;"></i>
+                        <span>Share on WhatsApp</span>
+                    </a>
+                </div>
+                {% endif %}
+            </div>
         </div>
 
         <div style="overflow-x: auto;">
@@ -251,7 +272,8 @@
                 <thead>
                     <tr style="border-bottom: 1.5px solid rgba(255,255,255,0.08); text-align: left; color: #94A3B8;">
                         <th style="padding: 12px;">Student Name</th>
-                        <th style="padding: 12px;">Assessment</th>
+                        <th style="padding: 12px;">Semester &amp; Roll/Enrollment</th>
+                        <th style="padding: 12px;">Assessment &amp; Subject</th>
                         <th style="padding: 12px;">Score &amp; Accuracy</th>
                         <th style="padding: 12px;">Integrity Warnings</th>
                         <th style="padding: 12px;">Status</th>
@@ -266,8 +288,16 @@
                             <div style="font-size: 0.75rem; color: #94A3B8;">{{ att.user_email }}</div>
                         </td>
                         <td style="padding: 14px 12px;">
+                            <div style="font-weight: 700; color: #818CF8; font-size: 0.85rem;">
+                                {% if att.semester %}Sem {{ att.semester }}{% else %}Year {{ att.academic_year }}{% endif %}
+                            </div>
+                            <div style="font-family: monospace; font-size: 0.76rem; color: #CBD5E1;">
+                                {{ att.roll_number or att.enrollment or 'N/A' }}
+                            </div>
+                        </td>
+                        <td style="padding: 14px 12px;">
                             <div style="color: #FFFFFF; font-weight: 600;">{{ att.assessment_title }}</div>
-                            <div style="font-size: 0.75rem; color: #94A3B8;">{{ att.subject_code }} &bull; Year {{ att.academic_year }}</div>
+                            <div style="font-size: 0.75rem; color: #94A3B8;">{{ att.subject_name or att.subject_code }}</div>
                         </td>
                         <td style="padding: 14px 12px;">
                             <div style="font-weight: 800; color: {% if att.is_passed %}#10B981{% else %}#EF4444{% endif %}; font-size: 0.95rem;">
@@ -303,7 +333,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="6" style="text-align: center; padding: 32px; color: #94A3B8;">No student submissions recorded yet.</td>
+                        <td colspan="7" style="text-align: center; padding: 32px; color: #94A3B8;">No student submissions recorded yet.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -314,68 +344,191 @@
 
 </div>
 
-<!-- Modal: Quick Add Question to Question Bank -->
-<div id="addQuestionModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); z-index: 1000; align-items: center; justify-content: center; padding: 20px;">
-    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.3); border-radius: 16px; width: 100%; max-width: 600px; padding: 28px; box-shadow: 0 20px 40px rgba(0,0,0,0.5); max-height: 90vh; overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
-            <h3 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Question to Bank</h3>
-            <button onclick="document.getElementById('addQuestionModal').style.display='none';" style="background: none; border: none; color: #94A3B8; font-size: 1.5rem; cursor: pointer;">&times;</button>
+<!-- Modal: Quick Add Question to Question Bank (MCQ & Paragraph) -->
+<div id="addQuestionModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); z-index: 1000; align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.4); border-radius: 18px; width: 100%; max-width: 640px; padding: 26px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="help-circle" style="color: #6366F1; width: 22px; height: 22px;"></i>
+                <h3 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Question to Bank</h3>
+            </div>
+            <button onclick="document.getElementById('addQuestionModal').style.display='none';" style="background: none; border: none; color: #94A3B8; font-size: 1.5rem; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+
+        <!-- Question Type Pill Toggle -->
+        <div style="display: flex; gap: 8px; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; margin-bottom: 18px;">
+            <button type="button" id="dashTabTypeMcq" onclick="setDashQuestionType('mcq')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: #6366F1; color: #FFFFFF; transition: all 0.2s;">
+                🔘 MCQ Quiz
+            </button>
+            <button type="button" id="dashTabTypeParagraph" onclick="setDashQuestionType('paragraph')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: transparent; color: #94A3B8; transition: all 0.2s;">
+                📝 Paragraph / Descriptive
+            </button>
         </div>
 
         <form method="POST" action="{{ url_for('teacher.question_create') }}" style="display: flex; flex-direction: column; gap: 14px;">
+            <input type="hidden" id="dashQTypeInput" name="question_type" value="mcq">
+
             <div>
-                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Subject *</label>
-                <select name="subject_id" required class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 12px; width: 100%;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                    <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Subject *</label>
+                    <button type="button" onclick="openDashSubjectModal()" style="background: none; border: none; color: #818CF8; font-size: 0.76rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                        + Add Custom Subject
+                    </button>
+                </div>
+                <select name="subject_id" id="dashSubjSelect" required class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 9px 12px; width: 100%;">
                     {% for sub in subjects %}
-                    <option value="{{ sub.id }}">{{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}</option>
+                    <option value="{{ sub.id }}">{{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}{% if sub.semester %} &bull; Sem {{ sub.semester }}{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 <div>
-                    <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Question Type</label>
-                    <select name="question_type" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 12px; width: 100%;">
-                        <option value="mcq">Multiple Choice (MCQ)</option>
-                        <option value="multiple_select">Multiple Select</option>
-                        <option value="true_false">True / False</option>
-                        <option value="fill_blanks">Fill in the Blanks</option>
-                        <option value="numerical">Numerical (with tolerance)</option>
-                        <option value="coding">Coding Challenge</option>
-                        <option value="short_answer">Short / Long Answer</option>
-                    </select>
+                    <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Topic / Chapter</label>
+                    <input type="text" name="topic" placeholder="e.g. Unit 2: Algorithmic Complexity" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 9px 12px; width: 100%;">
                 </div>
                 <div>
-                    <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Marks</label>
-                    <input type="number" step="0.5" name="marks" value="2.0" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 12px; width: 100%;">
+                    <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Marks</label>
+                    <input type="number" step="0.5" id="dashMarksInput" name="marks" value="2.0" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 9px 12px; width: 100%;">
                 </div>
             </div>
 
             <div>
-                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Question Text *</label>
+                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Question Statement *</label>
                 <textarea name="question_text" rows="3" required placeholder="Enter question formulation, problem statement, or code snippet..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px; width: 100%;"></textarea>
             </div>
 
-            <div>
-                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Four Options (For MCQ)</label>
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                    <input type="text" name="option_text" placeholder="Option 1" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 7px 10px;">
-                    <input type="text" name="option_text" placeholder="Option 2" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 7px 10px;">
-                    <input type="text" name="option_text" placeholder="Option 3" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 7px 10px;">
-                    <input type="text" name="option_text" placeholder="Option 4" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 7px 10px;">
+            <!-- MCQ Fields (Radio Options) -->
+            <div id="dashMcqContainer">
+                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px; display: block;">
+                    Four Options (Select radio button for the correct answer)
+                </label>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="correct_option_index" value="0" checked style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" name="option_text" placeholder="Option 1" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="correct_option_index" value="1" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" name="option_text" placeholder="Option 2" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="correct_option_index" value="2" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" name="option_text" placeholder="Option 3" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="correct_option_index" value="3" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" name="option_text" placeholder="Option 4" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
                 </div>
             </div>
 
-            <div>
-                <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Correct Answer ID or Value (e.g. opt_1)</label>
-                <input type="text" name="single_correct" placeholder="e.g. opt_1 or exact keyword" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 8px 12px;">
+            <!-- Paragraph / Descriptive Fields -->
+            <div id="dashParagraphContainer" style="display: none;">
+                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">
+                    Model Answer / Evaluation Rubric (Optional)
+                </label>
+                <textarea name="evaluation_rubric" rows="3" placeholder="Key points, grading criteria, keywords or expected formulation..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px; width: 100%;"></textarea>
             </div>
 
             <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
                 <button type="button" onclick="document.getElementById('addQuestionModal').style.display='none';" class="btn btn-secondary">Cancel</button>
-                <button type="submit" class="btn btn-primary" style="background: #6366F1; font-weight: 700;">Save Question</button>
+                <button type="submit" class="btn btn-primary" style="background: #6366F1; font-weight: 700; border-radius: 8px; padding: 9px 20px;">Save Question to Bank</button>
             </div>
         </form>
     </div>
 </div>
+
+<!-- Modal: Add Custom Subject from Dashboard -->
+<div id="dashSubjectModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); z-index: 2000; align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.4); border-radius: 18px; width: 100%; max-width: 520px; padding: 26px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="book-plus" style="color: #818CF8; width: 22px; height: 22px;"></i>
+                <h3 style="font-size: 1.2rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Custom Subject</h3>
+            </div>
+            <button type="button" onclick="document.getElementById('dashSubjectModal').style.display='none';" style="background: none; border: none; color: #94A3B8; font-size: 1.5rem; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+
+        <form method="POST" action="{{ url_for('teacher.subject_create') }}" style="display: flex; flex-direction: column; gap: 14px;">
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Subject Name *</label>
+                <input type="text" name="name" required placeholder="e.g. Distributed Operating Systems" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Subject Code</label>
+                    <input type="text" name="code" placeholder="e.g. CS405" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Academic Year *</label>
+                    <select name="year" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                        <option value="1">Year 1</option>
+                        <option value="2">Year 2</option>
+                        <option value="3">Year 3</option>
+                        <option value="4">Year 4</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Semester *</label>
+                    <select name="semester" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                        <option value="1">Semester 1</option>
+                        <option value="2">Semester 2</option>
+                        <option value="3">Semester 3</option>
+                        <option value="4">Semester 4</option>
+                        <option value="5">Semester 5</option>
+                        <option value="6">Semester 6</option>
+                        <option value="7">Semester 7</option>
+                        <option value="8">Semester 8</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Department</label>
+                    <input type="text" name="department" value="Computer Science & Engineering" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
+                <button type="button" onclick="document.getElementById('dashSubjectModal').style.display='none';" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-primary" style="background: #6366F1; font-weight: 700;">Create Subject</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function setDashQuestionType(type) {
+        document.getElementById('dashQTypeInput').value = type;
+        const mcqTab = document.getElementById('dashTabTypeMcq');
+        const paraTab = document.getElementById('dashTabTypeParagraph');
+        const mcqFields = document.getElementById('dashMcqContainer');
+        const paraFields = document.getElementById('dashParagraphContainer');
+
+        if (type === 'mcq') {
+            mcqTab.style.background = '#6366F1';
+            mcqTab.style.color = '#FFFFFF';
+            paraTab.style.background = 'transparent';
+            paraTab.style.color = '#94A3B8';
+            mcqFields.style.display = 'block';
+            paraFields.style.display = 'none';
+            document.getElementById('dashMarksInput').value = '2.0';
+        } else {
+            paraTab.style.background = '#10B981';
+            paraTab.style.color = '#FFFFFF';
+            mcqTab.style.background = 'transparent';
+            mcqTab.style.color = '#94A3B8';
+            mcqFields.style.display = 'none';
+            paraFields.style.display = 'block';
+            document.getElementById('dashMarksInput').value = '5.0';
+        }
+    }
+
+    function openDashSubjectModal() {
+        document.getElementById('dashSubjectModal').style.display = 'flex';
+    }
+</script>
 {% endblock %}

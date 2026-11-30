@@ -39,12 +39,20 @@
                 </div>
 
                 <div>
-                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
-                        Subject *
-                    </label>
-                    <select name="subject_id" required class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <label style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">
+                            Subject *
+                        </label>
+                        <button type="button" onclick="openAddSubjectModal()" style="background: none; border: none; color: #818CF8; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; padding: 0;">
+                            <i data-lucide="plus-circle" style="width: 14px; height: 14px;"></i>
+                            <span>+ Add Custom Subject</span>
+                        </button>
+                    </div>
+                    <select name="subject_id" id="subjectSelect" required onchange="handleSubjectChange(this)" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                        <option value="">-- Choose Subject --</option>
+                        <option value="__custom__" style="color: #818CF8; font-weight: 700;">+ Add New Custom Subject...</option>
                         {% for sub in subjects %}
-                        <option value="{{ sub.id }}">{{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}</option>
+                        <option value="{{ sub.id }}" data-year="{{ sub.year }}" data-semester="{{ sub.semester }}" data-code="{{ sub.code }}">{{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}{% if sub.semester %} &bull; Sem {{ sub.semester }}{% endif %}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -53,11 +61,27 @@
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Academic Year *
                     </label>
-                    <select name="academic_year" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <select name="academic_year" id="academicYearSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                         <option value="1">First Year (1st Year)</option>
                         <option value="2">Second Year (2nd Year)</option>
                         <option value="3">Third Year (3rd Year)</option>
                         <option value="4">Fourth Year (4th Year)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                        Semester *
+                    </label>
+                    <select name="semester" id="semesterSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                        <option value="1">Semester 1 (1st Sem)</option>
+                        <option value="2">Semester 2 (2nd Sem)</option>
+                        <option value="3">Semester 3 (3rd Sem)</option>
+                        <option value="4">Semester 4 (4th Sem)</option>
+                        <option value="5">Semester 5 (5th Sem)</option>
+                        <option value="6">Semester 6 (6th Sem)</option>
+                        <option value="7">Semester 7 (7th Sem)</option>
+                        <option value="8">Semester 8 (8th Sem)</option>
                     </select>
                 </div>
 
@@ -157,17 +181,23 @@
 
         <!-- STEP 3: QUESTION SELECTION FROM QUESTION BANK -->
         <div style="background: var(--bg-card, #1E293B); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
                 <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 10px;">
                     <span style="width: 28px; height: 28px; border-radius: 50%; background: #6366F1; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">3</span>
                     <span>Link Questions from Question Bank</span>
                 </div>
-                <span style="font-size: 0.78rem; color: #818CF8; font-weight: 700;">Select questions to attach to this exam paper</span>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <button type="button" onclick="openAddQuestionModal()" style="background: rgba(99,102,241,0.18); border: 1.5px solid rgba(99,102,241,0.45); color: #A5B4FC; font-size: 0.82rem; font-weight: 700; border-radius: 8px; padding: 6px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s;">
+                        <i data-lucide="plus-circle" style="width: 15px; height: 15px;"></i>
+                        <span>+ Create Question (MCQ / Paragraph)</span>
+                    </button>
+                    <span style="font-size: 0.78rem; color: #818CF8; font-weight: 700;">Select questions to attach</span>
+                </div>
             </div>
 
-            <div style="max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px;">
+            <div id="questionListContainer" style="max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px;">
                 {% for q in questions %}
-                <label style="display: flex; align-items: flex-start; gap: 12px; background: rgba(0,0,0,0.22); padding: 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.06); cursor: pointer;">
+                <label class="question-checkbox-item" data-qid="{{ q.id }}" style="display: flex; align-items: flex-start; gap: 12px; background: rgba(0,0,0,0.22); padding: 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.06); cursor: pointer; transition: border-color 0.2s;">
                     <input type="checkbox" name="question_ids" value="{{ q.id }}" style="margin-top: 4px; accent-color: #6366F1; transform: scale(1.15);">
                     <div style="flex: 1;">
                         <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap;">
@@ -179,8 +209,8 @@
                     </div>
                 </label>
                 {% else %}
-                <div style="text-align: center; padding: 24px; color: #94A3B8; font-size: 0.88rem;">
-                    No questions in the Question Bank yet. You can publish the test now and add questions anytime from your dashboard.
+                <div id="noQuestionsNotice" style="text-align: center; padding: 24px; color: #94A3B8; font-size: 0.88rem;">
+                    No questions in the Question Bank yet. Click <strong>"+ Create Question (MCQ / Paragraph)"</strong> above to add questions on the fly!
                 </div>
                 {% endfor %}
             </div>
@@ -279,4 +309,414 @@
     </form>
 
 </div>
+
+<!-- Modal 1: Add Custom Subject On-the-Fly -->
+<div id="addSubjectModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); z-index: 2000; align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.4); border-radius: 18px; width: 100%; max-width: 540px; padding: 26px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="book-plus" style="color: #818CF8; width: 22px; height: 22px;"></i>
+                <h3 style="font-size: 1.2rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Custom Subject</h3>
+            </div>
+            <button type="button" onclick="closeAddSubjectModal()" style="background: none; border: none; color: #94A3B8; font-size: 1.6rem; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+
+        <div style="font-size: 0.84rem; color: #94A3B8; margin-bottom: 18px;">
+            Define any subject for any semester and academic year. It will instantly be selectable for this examination and future assessments.
+        </div>
+
+        <form id="customSubjectForm" onsubmit="submitAddSubject(event)" style="display: flex; flex-direction: column; gap: 14px;">
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Subject Name *</label>
+                <input type="text" id="modalSubjName" required placeholder="e.g. Cloud Computing & DevOps, VLSI Design" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Subject Code</label>
+                    <input type="text" id="modalSubjCode" placeholder="e.g. CS302 (Optional)" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Academic Year *</label>
+                    <select id="modalSubjYear" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+                        <option value="1">Year 1 (1st Year)</option>
+                        <option value="2">Year 2 (2nd Year)</option>
+                        <option value="3">Year 3 (3rd Year)</option>
+                        <option value="4">Year 4 (4th Year)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Semester *</label>
+                    <select id="modalSubjSem" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+                        <option value="1">Semester 1</option>
+                        <option value="2">Semester 2</option>
+                        <option value="3">Semester 3</option>
+                        <option value="4">Semester 4</option>
+                        <option value="5">Semester 5</option>
+                        <option value="6">Semester 6</option>
+                        <option value="7">Semester 7</option>
+                        <option value="8">Semester 8</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Department</label>
+                    <input type="text" id="modalSubjDept" value="Computer Science & Engineering" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+                </div>
+            </div>
+
+            <div id="subjectModalError" style="display: none; background: rgba(239,68,68,0.15); color: #EF4444; border: 1px solid rgba(239,68,68,0.3); border-radius: 8px; padding: 8px 12px; font-size: 0.82rem;"></div>
+
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
+                <button type="button" onclick="closeAddSubjectModal()" class="btn btn-secondary" style="border-radius: 10px; padding: 9px 18px;">Cancel</button>
+                <button type="submit" id="btnSaveSubject" class="btn btn-primary" style="background: linear-gradient(135deg, #6366F1, #8B5CF6); border: none; border-radius: 10px; padding: 9px 22px; font-weight: 700;">
+                    Save &amp; Select Subject
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 2: Quick Create Question (MCQ / Paragraph) inside Exam Builder -->
+<div id="addQuestionModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); z-index: 2000; align-items: center; justify-content: center; padding: 20px;">
+    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.4); border-radius: 18px; width: 100%; max-width: 640px; padding: 26px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="help-circle" style="color: #10B981; width: 22px; height: 22px;"></i>
+                <h3 style="font-size: 1.2rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Question to Bank &amp; Link</h3>
+            </div>
+            <button type="button" onclick="closeAddQuestionModal()" style="background: none; border: none; color: #94A3B8; font-size: 1.6rem; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+
+        <!-- Question Type Pill Toggle -->
+        <div style="display: flex; gap: 8px; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; margin-bottom: 18px;">
+            <button type="button" id="tabTypeMcq" onclick="setInlineQuestionType('mcq')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: #6366F1; color: #FFFFFF; transition: all 0.2s;">
+                🔘 MCQ Quiz
+            </button>
+            <button type="button" id="tabTypeParagraph" onclick="setInlineQuestionType('paragraph')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: transparent; color: #94A3B8; transition: all 0.2s;">
+                📝 Paragraph / Descriptive
+            </button>
+        </div>
+
+        <form id="inlineQuestionForm" onsubmit="submitAddQuestion(event)" style="display: flex; flex-direction: column; gap: 14px;">
+            <input type="hidden" id="modalQType" value="mcq">
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Question Statement / Formulation *</label>
+                <textarea id="modalQText" rows="3" required placeholder="Write question statement, problem formulation, or descriptive prompt..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;"></textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Topic / Chapter</label>
+                    <input type="text" id="modalQTopic" placeholder="e.g. Binary Trees, Thermodynamics" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Marks *</label>
+                    <input type="number" step="0.5" id="modalQMarks" value="2.0" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
+                </div>
+            </div>
+
+            <!-- MCQ Fields (Radio Options) -->
+            <div id="mcqFieldsContainer">
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                    Options (Select radio button for the correct answer)
+                </label>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="modal_correct_opt" value="0" checked style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" id="modalOpt1" placeholder="Option 1 (e.g. O(log N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="modal_correct_opt" value="1" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" id="modalOpt2" placeholder="Option 2 (e.g. O(N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="modal_correct_opt" value="2" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" id="modalOpt3" placeholder="Option 3 (e.g. O(N log N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+                        <input type="radio" name="modal_correct_opt" value="3" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
+                        <input type="text" id="modalOpt4" placeholder="Option 4 (e.g. O(1))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Paragraph / Descriptive Fields -->
+            <div id="paragraphFieldsContainer" style="display: none;">
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">
+                    Model Answer / Evaluation Rubric (Optional)
+                </label>
+                <textarea id="modalQRubric" rows="3" placeholder="Key points, grading criteria, keywords or sample answer expected from student..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;"></textarea>
+            </div>
+
+            <div id="questionModalError" style="display: none; background: rgba(239,68,68,0.15); color: #EF4444; border: 1px solid rgba(239,68,68,0.3); border-radius: 8px; padding: 8px 12px; font-size: 0.82rem;"></div>
+
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
+                <button type="button" onclick="closeAddQuestionModal()" class="btn btn-secondary" style="border-radius: 10px; padding: 9px 18px;">Cancel</button>
+                <button type="submit" id="btnSaveQuestion" class="btn btn-primary" style="background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 10px; padding: 9px 22px; font-weight: 700;">
+                    Save &amp; Attach Question
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function handleSubjectChange(sel) {
+        if (sel.value === '__custom__') {
+            openAddSubjectModal();
+            return;
+        }
+        const opt = sel.options[sel.selectedIndex];
+        if (opt && opt.dataset) {
+            if (opt.dataset.year) {
+                const yrSel = document.getElementById('academicYearSelect');
+                if (yrSel) yrSel.value = opt.dataset.year;
+            }
+            if (opt.dataset.semester) {
+                const semSel = document.getElementById('semesterSelect');
+                if (semSel) semSel.value = opt.dataset.semester;
+            }
+        }
+    }
+
+    function openAddSubjectModal() {
+        const modal = document.getElementById('addSubjectModal');
+        modal.style.display = 'flex';
+        // Pre-fill year and sem with current wizard selections
+        const curYr = document.getElementById('academicYearSelect').value;
+        const curSem = document.getElementById('semesterSelect').value;
+        if (curYr) document.getElementById('modalSubjYear').value = curYr;
+        if (curSem) document.getElementById('modalSubjSem').value = curSem;
+        document.getElementById('modalSubjName').focus();
+    }
+
+    function closeAddSubjectModal() {
+        document.getElementById('addSubjectModal').style.display = 'none';
+        document.getElementById('subjectModalError').style.display = 'none';
+        const subjSel = document.getElementById('subjectSelect');
+        if (subjSel.value === '__custom__') {
+            subjSel.selectedIndex = 0;
+        }
+    }
+
+    async function submitAddSubject(e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSaveSubject');
+        const errDiv = document.getElementById('subjectModalError');
+        errDiv.style.display = 'none';
+
+        const name = document.getElementById('modalSubjName').value.trim();
+        const code = document.getElementById('modalSubjCode').value.trim();
+        const year = document.getElementById('modalSubjYear').value;
+        const semester = document.getElementById('modalSubjSem').value;
+        const department = document.getElementById('modalSubjDept').value.trim();
+
+        if (!name) {
+            errDiv.innerText = 'Subject Name is required.';
+            errDiv.style.display = 'block';
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = 'Saving...';
+
+        try {
+            const res = await fetch("{{ url_for('teacher.subject_create') }}", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest"
+                },
+                body: JSON.stringify({ name, code, year, semester, department })
+            });
+            const data = await res.json();
+            if (data.success && data.subject) {
+                const sub = data.subject;
+                const subjSel = document.getElementById('subjectSelect');
+                // Create and insert new option right after the "+ Add New..." item
+                const newOpt = document.createElement('option');
+                newOpt.value = sub.id;
+                newOpt.dataset.year = sub.year;
+                newOpt.dataset.semester = sub.semester;
+                newOpt.dataset.code = sub.code;
+                newOpt.textContent = `${sub.name} (${sub.code}) • Year ${sub.year} • Sem ${sub.semester}`;
+                subjSel.appendChild(newOpt);
+                subjSel.value = sub.id;
+
+                // Sync year & semester selects
+                document.getElementById('academicYearSelect').value = sub.year;
+                document.getElementById('semesterSelect').value = sub.semester;
+
+                closeAddSubjectModal();
+                document.getElementById('customSubjectForm').reset();
+            } else {
+                errDiv.innerText = data.error || 'Failed to save subject.';
+                errDiv.style.display = 'block';
+            }
+        } catch (err) {
+            errDiv.innerText = 'Network error while creating subject: ' + err.message;
+            errDiv.style.display = 'block';
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Save & Select Subject';
+        }
+    }
+
+    function openAddQuestionModal() {
+        document.getElementById('addQuestionModal').style.display = 'flex';
+        document.getElementById('modalQText').focus();
+    }
+
+    function closeAddQuestionModal() {
+        document.getElementById('addQuestionModal').style.display = 'none';
+        document.getElementById('questionModalError').style.display = 'none';
+    }
+
+    function setInlineQuestionType(type) {
+        document.getElementById('modalQType').value = type;
+        const mcqTab = document.getElementById('tabTypeMcq');
+        const paraTab = document.getElementById('tabTypeParagraph');
+        const mcqFields = document.getElementById('mcqFieldsContainer');
+        const paraFields = document.getElementById('paragraphFieldsContainer');
+
+        if (type === 'mcq') {
+            mcqTab.style.background = '#6366F1';
+            mcqTab.style.color = '#FFFFFF';
+            paraTab.style.background = 'transparent';
+            paraTab.style.color = '#94A3B8';
+            mcqFields.style.display = 'block';
+            paraFields.style.display = 'none';
+            document.getElementById('modalQMarks').value = '2.0';
+        } else {
+            paraTab.style.background = '#10B981';
+            paraTab.style.color = '#FFFFFF';
+            mcqTab.style.background = 'transparent';
+            mcqTab.style.color = '#94A3B8';
+            mcqFields.style.display = 'none';
+            paraFields.style.display = 'block';
+            document.getElementById('modalQMarks').value = '5.0';
+        }
+    }
+
+    async function submitAddQuestion(e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSaveQuestion');
+        const errDiv = document.getElementById('questionModalError');
+        errDiv.style.display = 'none';
+
+        const qType = document.getElementById('modalQType').value;
+        const qText = document.getElementById('modalQText').value.trim();
+        const topic = document.getElementById('modalQTopic').value.trim() || 'General';
+        const marks = parseFloat(document.getElementById('modalQMarks').value) || 2.0;
+        const rubric = document.getElementById('modalQRubric').value.trim();
+
+        const subjSel = document.getElementById('subjectSelect');
+        const subject_id = subjSel.value && subjSel.value !== '__custom__' ? subjSel.value : '';
+
+        if (!qText) {
+            errDiv.innerText = 'Question statement is required.';
+            errDiv.style.display = 'block';
+            return;
+        }
+
+        let options = [];
+        let correct_answers = [];
+        if (qType === 'mcq') {
+            const opt1 = document.getElementById('modalOpt1').value.trim();
+            const opt2 = document.getElementById('modalOpt2').value.trim();
+            const opt3 = document.getElementById('modalOpt3').value.trim();
+            const opt4 = document.getElementById('modalOpt4').value.trim();
+            const texts = [opt1, opt2, opt3, opt4];
+            texts.forEach((txt, idx) => {
+                if (txt) {
+                    options.push({ id: `opt_${idx + 1}`, text: txt });
+                }
+            });
+            if (options.length < 2) {
+                errDiv.innerText = 'Please provide at least 2 options for an MCQ.';
+                errDiv.style.display = 'block';
+                return;
+            }
+            const checkedRadio = document.querySelector('input[name="modal_correct_opt"]:checked');
+            const chosenIdx = checkedRadio ? parseInt(checkedRadio.value) : 0;
+            correct_answers = [`opt_${chosenIdx + 1}`];
+        }
+
+        btn.disabled = true;
+        btn.innerText = 'Saving...';
+
+        try {
+            const res = await fetch("{{ url_for('teacher.question_create') }}", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest"
+                },
+                body: JSON.stringify({
+                    subject_id: subject_id,
+                    topic: topic,
+                    question_text: qText,
+                    question_type: qType,
+                    marks: marks,
+                    options: options,
+                    correct_answers: correct_answers,
+                    evaluation_rubric: rubric
+                })
+            });
+            const data = await res.json();
+            if (data.success && data.question) {
+                const q = data.question;
+                const container = document.getElementById('questionListContainer');
+                const noNotice = document.getElementById('noQuestionsNotice');
+                if (noNotice) noNotice.remove();
+
+                // Build new checkbox card
+                const label = document.createElement('label');
+                label.className = 'question-checkbox-item';
+                label.style.display = 'flex';
+                label.style.alignItems = 'flex-start';
+                label.style.gap = '12px';
+                label.style.background = 'rgba(16, 185, 129, 0.12)';
+                label.style.padding = '14px';
+                label.style.borderRadius = '10px';
+                label.style.border = '1.5px solid #10B981';
+                label.style.cursor = 'pointer';
+                label.style.transition = 'all 0.3s ease';
+
+                label.innerHTML = `
+                    <input type="checkbox" name="question_ids" value="${q.id}" checked style="margin-top: 4px; accent-color: #6366F1; transform: scale(1.15);">
+                    <div style="flex: 1;">
+                        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap;">
+                            <span style="background: rgba(16, 185, 129, 0.25); color: #10B981; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 4px;">${q.question_type.toUpperCase()}</span>
+                            <span style="font-size: 0.75rem; color: #94A3B8;">${q.subject_name || 'General'} &bull; Topic: ${q.topic}</span>
+                            <span style="font-size: 0.75rem; color: #F59E0B; font-weight: 700;">${q.marks} Marks</span>
+                            <span style="font-size: 0.72rem; color: #10B981; font-weight: 700;">✨ Just Added</span>
+                        </div>
+                        <div style="font-size: 0.88rem; color: #F1F5F9; font-weight: 600;">${q.question_text}</div>
+                    </div>
+                `;
+
+                container.prepend(label);
+                container.scrollTop = 0;
+
+                closeAddQuestionModal();
+                document.getElementById('inlineQuestionForm').reset();
+                setInlineQuestionType('mcq');
+            } else {
+                errDiv.innerText = data.error || 'Failed to save question.';
+                errDiv.style.display = 'block';
+            }
+        } catch (err) {
+            errDiv.innerText = 'Network error while adding question: ' + err.message;
+            errDiv.style.display = 'block';
+        } finally {
+            btn.disabled = false;
+            btn.innerText = 'Save & Attach Question';
+        }
+    }
+</script>
 {% endblock %}

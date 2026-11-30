@@ -58,6 +58,99 @@
             }
         </style>
 
+        <!-- ========================================================================= -->
+        <!-- TOP HIGHLIGHT: LIVE & PUBLISHED FACULTY TESTS READY TO ATTEMPT           -->
+        <!-- ========================================================================= -->
+        {% if highlighted_campus_tests %}
+        <div style="background: linear-gradient(135deg, rgba(99,102,241,0.2) 0%, rgba(30,41,59,0.95) 45%, rgba(16,185,129,0.12) 100%); border: 1.5px solid rgba(129,140,248,0.45); border-radius: 20px; padding: 24px; margin-bottom: 28px; box-shadow: 0 10px 30px rgba(99,102,241,0.22);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <span style="display: inline-flex; align-items: center; gap: 6px; background: rgba(239, 68, 68, 0.2); color: #EF4444; border: 1px solid rgba(239,68,68,0.4); padding: 5px 12px; border-radius: 9999px; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;">
+                        <span style="width: 8px; height: 8px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 10px #EF4444;"></span>
+                        Live Faculty Tests ({{ highlighted_campus_tests|length }})
+                    </span>
+                    <h3 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin: 0;">
+                        College Examinations &amp; Tests Published by Faculty
+                    </h3>
+                </div>
+                <span style="font-size: 0.8rem; color: #A5B4FC; font-weight: 700;">Click any test to attempt immediately &rarr;</span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px;">
+                {% for item in highlighted_campus_tests %}
+                {% set a = item.assessment %}
+                <div style="background: rgba(15,23,42,0.9); border: 1.5px solid {% if item.status_badge == 'Live' %}rgba(16,185,129,0.5){% else %}rgba(99,102,241,0.3){% endif %}; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); transition: transform 0.2s, border-color 0.2s;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                            <span style="background: rgba(99,102,241,0.2); color: #818CF8; font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 6px;">
+                                Year {{ a.academic_year }}{% if a.semester %} &bull; Sem {{ a.semester }}{% endif %}
+                            </span>
+                            
+                            {% if item.status_badge == 'Live' %}
+                            <span style="background: rgba(16, 185, 129, 0.2); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px;">
+                                <span style="width: 6px; height: 6px; border-radius: 50%; background: #10B981;"></span>
+                                Live Now
+                            </span>
+                            {% elif item.status_badge == 'In Progress' %}
+                            <span style="background: rgba(56, 189, 248, 0.2); color: #38BDF8; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px;">In Progress</span>
+                            {% elif item.status_badge == 'Result Published' %}
+                            <span style="background: rgba(168, 85, 247, 0.2); color: #C084FC; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px;">Scores Released</span>
+                            {% elif item.status_badge == 'Completed' %}
+                            <span style="background: rgba(148, 163, 184, 0.2); color: #CBD5E1; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px;">Submitted</span>
+                            {% else %}
+                            <span style="background: rgba(245, 158, 11, 0.2); color: #F59E0B; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px;">Upcoming</span>
+                            {% endif %}
+                        </div>
+
+                        <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; margin-bottom: 4px; line-height: 1.35;">
+                            {{ a.title }}
+                        </div>
+                        <div style="font-size: 0.85rem; color: #CBD5E1; font-weight: 600; margin-bottom: 6px;">
+                            {{ a.subject_name }} <span style="font-family: monospace; color: #94A3B8;">({{ a.subject_code }})</span>
+                        </div>
+                        <div style="font-size: 0.78rem; color: #94A3B8;">
+                            Faculty In-Charge: <strong style="color: #F1F5F9;">{{ a.teacher_name or 'Department Faculty' }}</strong>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; font-size: 0.78rem; color: #94A3B8; margin-bottom: 12px;">
+                            <span>⏱️ {{ a.duration_minutes }} Mins</span>
+                            <span>🎯 {{ a.total_marks|int }} Total Marks</span>
+                            <span>🛡️ Anti-Cheat</span>
+                        </div>
+
+                        {% if item.can_start %}
+                        <a href="{{ url_for('teacher.student_take_assessment', assessment_slug=a.slug) }}" class="btn btn-primary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; font-weight: 800; font-size: 0.92rem; background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 10px; box-shadow: 0 4px 14px rgba(16,185,129,0.35); text-decoration: none; color: #FFFFFF;">
+                            <i data-lucide="play" style="width: 16px; height: 16px;"></i>
+                            <span>⚡ Start Test Now</span>
+                        </a>
+                        {% elif item.status_badge == 'In Progress' %}
+                        <a href="{{ url_for('teacher.student_take_assessment', assessment_slug=a.slug) }}" class="btn" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; font-weight: 800; font-size: 0.92rem; background: #38BDF8; color: #0F172A; border: none; border-radius: 10px; text-decoration: none;">
+                            <i data-lucide="rotate-cw" style="width: 16px; height: 16px;"></i>
+                            <span>Resume Test</span>
+                        </a>
+                        {% elif item.can_view_result and item.user_attempt %}
+                        <a href="{{ url_for('teacher.student_assessment_result', attempt_id=item.user_attempt.id) }}" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; font-weight: 700; font-size: 0.85rem; border-radius: 10px; text-decoration: none;">
+                            <i data-lucide="bar-chart-2" style="width: 16px; height: 16px;"></i>
+                            <span>View Scorecard &bull; {{ item.user_attempt.score|round(1) }}/{{ a.total_marks|round(1) }}</span>
+                        </a>
+                        {% elif item.status_badge == 'Completed' %}
+                        <button disabled class="btn btn-secondary" style="width: 100%; opacity: 0.7; padding: 10px; font-size: 0.85rem; border-radius: 10px;">
+                            Submitted &bull; Evaluation In Progress
+                        </button>
+                        {% else %}
+                        <button disabled class="btn btn-secondary" style="width: 100%; opacity: 0.7; padding: 10px; font-size: 0.85rem; border-radius: 10px;">
+                            {{ item.status_badge }}
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         <div class="academic-years-grid">
             <!-- 1st Year -->
             <a href="{{ url_for('test_series.landing', year='1') }}" 
@@ -68,6 +161,11 @@
                 </div>
                 <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-bottom: 3px;">First Year</div>
                 <div style="font-size: 0.74rem; color: #94A3B8; font-weight: 600;">Semester 1 &amp; 2</div>
+                {% if year_test_counts.get('1', 0) > 0 %}
+                <span style="margin-top: 6px; background: rgba(16, 185, 129, 0.18); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 9999px;">
+                    {{ year_test_counts.get('1', 0) }} Active Test{% if year_test_counts.get('1', 0) > 1 %}s{% endif %}
+                </span>
+                {% endif %}
                 {% if selected_year == '1' %}
                 <span style="position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #818CF8; box-shadow: 0 0 8px #818CF8;"></span>
                 {% endif %}
@@ -82,6 +180,11 @@
                 </div>
                 <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-bottom: 3px;">Second Year</div>
                 <div style="font-size: 0.74rem; color: #94A3B8; font-weight: 600;">Semester 3 &amp; 4</div>
+                {% if year_test_counts.get('2', 0) > 0 %}
+                <span style="margin-top: 6px; background: rgba(16, 185, 129, 0.18); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 9999px;">
+                    {{ year_test_counts.get('2', 0) }} Active Test{% if year_test_counts.get('2', 0) > 1 %}s{% endif %}
+                </span>
+                {% endif %}
                 {% if selected_year == '2' %}
                 <span style="position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #818CF8; box-shadow: 0 0 8px #818CF8;"></span>
                 {% endif %}
@@ -96,6 +199,11 @@
                 </div>
                 <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-bottom: 3px;">Third Year</div>
                 <div style="font-size: 0.74rem; color: #94A3B8; font-weight: 600;">Semester 5 &amp; 6</div>
+                {% if year_test_counts.get('3', 0) > 0 %}
+                <span style="margin-top: 6px; background: rgba(16, 185, 129, 0.18); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 9999px;">
+                    {{ year_test_counts.get('3', 0) }} Active Test{% if year_test_counts.get('3', 0) > 1 %}s{% endif %}
+                </span>
+                {% endif %}
                 {% if selected_year == '3' %}
                 <span style="position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #818CF8; box-shadow: 0 0 8px #818CF8;"></span>
                 {% endif %}
@@ -110,6 +218,11 @@
                 </div>
                 <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-bottom: 3px;">Fourth Year</div>
                 <div style="font-size: 0.74rem; color: #94A3B8; font-weight: 600;">Semester 7 &amp; 8</div>
+                {% if year_test_counts.get('4', 0) > 0 %}
+                <span style="margin-top: 6px; background: rgba(16, 185, 129, 0.18); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 9999px;">
+                    {{ year_test_counts.get('4', 0) }} Active Test{% if year_test_counts.get('4', 0) > 1 %}s{% endif %}
+                </span>
+                {% endif %}
                 {% if selected_year == '4' %}
                 <span style="position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #818CF8; box-shadow: 0 0 8px #818CF8;"></span>
                 {% endif %}

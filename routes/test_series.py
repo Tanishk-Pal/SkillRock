@@ -248,6 +248,53 @@ def landing():
         active_subject = year_subjects[0]
         selected_subject_code = active_subject.code
 
+    # All published assessments across the college for prominent top highlight
+    all_published_assessments = CollegeAssessment.find_all({
+        "status": {"$in": [CollegeAssessment.STATUS_PUBLISHED, CollegeAssessment.STATUS_SCHEDULED]}
+    }, limit=50)
+
+    # Active tests count per academic year
+    year_test_counts = {"1": 0, "2": 0, "3": 0, "4": 0}
+    for a in all_published_assessments:
+        yr = str(getattr(a, "academic_year", "1"))
+        if yr in year_test_counts:
+            year_test_counts[yr] += 1
+
+    highlighted_campus_tests = []
+    for a in all_published_assessments:
+        user_attempt = None
+        if current_user.is_authenticated:
+            user_attempts = CollegeAssessmentAttempt.find_all({
+                "user_id": str(current_user.id),
+                "assessment_id": str(a.id)
+            }, limit=1)
+            user_attempt = user_attempts[0] if user_attempts else None
+
+        status_badge = a.live_status
+        can_start = False
+        can_view_result = False
+        if user_attempt:
+            if user_attempt.status == CollegeAssessmentAttempt.STATUS_IN_PROGRESS:
+                status_badge = "In Progress"
+                can_start = True
+            elif user_attempt.status in [CollegeAssessmentAttempt.STATUS_SUBMITTED, CollegeAssessmentAttempt.STATUS_EVALUATED]:
+                if a.result_published:
+                    status_badge = "Result Published"
+                    can_view_result = True
+                else:
+                    status_badge = "Completed"
+        else:
+            if a.live_status in ["Live", "Published"]:
+                can_start = True
+
+        highlighted_campus_tests.append({
+            "assessment": a,
+            "user_attempt": user_attempt,
+            "status_badge": status_badge,
+            "can_start": can_start,
+            "can_view_result": can_view_result
+        })
+
     # Subject assessments & student attempts
     subject_assessments = []
     if active_subject:
@@ -279,7 +326,7 @@ def landing():
                     else:
                         status_badge = "Completed"
             else:
-                if a.live_status == "Live":
+                if a.live_status in ["Live", "Published"]:
                     can_start = True
 
             subject_assessments.append({
@@ -306,7 +353,9 @@ def landing():
         year_subjects=year_subjects,
         active_subject=active_subject,
         selected_subject_code=selected_subject_code,
-        subject_assessments=subject_assessments
+        subject_assessments=subject_assessments,
+        highlighted_campus_tests=highlighted_campus_tests,
+        year_test_counts=year_test_counts
     )
 
 
