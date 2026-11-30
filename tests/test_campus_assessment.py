@@ -239,7 +239,18 @@ class TestCampusAssessmentSystem(unittest.TestCase):
         self._login_as(self.student)
 
         # 1. Take Assessment
-        res_start = self.client.get(f"/teacher/exam/{self.assessment.slug}")
+        # Visiting for first time renders student identity verification gate
+        res_gate = self.client.get(f"/teacher/exam/{self.assessment.slug}")
+        self.assertEqual(res_gate.status_code, 200)
+        self.assertIn(b"Candidate Identification Details", res_gate.data)
+
+        # Confirm credentials to commence examination room
+        res_start = self.client.post(f"/teacher/exam/{self.assessment.slug}", data={
+            "student_name": self.student.name,
+            "enrollment_no": "ENR-TEST-001",
+            "student_email": self.student.email,
+            "semester": "3"
+        })
         self.assertEqual(res_start.status_code, 200)
         self.assertIn(b"SkillRock Academic Portal", res_start.data)
 
@@ -454,6 +465,255 @@ class TestCampusAssessmentSystem(unittest.TestCase):
         self.assertTrue(location.startswith("https://api.whatsapp.com/send?text="))
         self.assertIn("SkillRock", location)
         self.assertIn("Performance", location)
+
+    # --------------------------------------------------------------------------
+    # 10. Google Forms Style Question Paper Creation & Edit Route
+    # --------------------------------------------------------------------------
+    def test_google_forms_question_paper_creation_and_edit(self):
+        self._login_as(self.teacher)
+        import json
+
+        custom_questions = [
+            {
+                "id": "q_custom_1",
+                "question_type": "mcq",
+                "question_text": "What does ACID stand for in DBMS?",
+                "marks": 2.0,
+                "options": [
+                    {"id": "opt_1", "text": "Atomicity, Consistency, Isolation, Durability"},
+                    {"id": "opt_2", "text": "Array, Class, Interface, Delegation"}
+                ],
+                "correct_answers": ["opt_1"],
+                "explanation": "ACID properties guarantee database transaction reliability."
+            },
+            {
+                "id": "q_custom_2",
+                "question_type": "paragraph",
+                "question_text": "Explain B-Trees vs B+ Trees with indexing use-cases.",
+                "marks": 5.0,
+                "options": [],
+                "correct_answers": [],
+                "evaluation_rubric": "Define B-Tree internal nodes holding keys vs B+ Trees with all keys in leaves linked."
+            }
+        ]
+
+        # 1. Create Assessment with Google Forms questions
+        res_create = self.client.post("/teacher/assessments/create", data={
+            "title": "DBMS Google Forms Style Exam",
+            "subject_id": str(self.subject.id),
+            "academic_year": "2",
+            "semester": "3",
+            "department": "Test Department",
+            "class_section": "Test Section",
+            "assessment_type": "Internal Assessment",
+            "duration_minutes": "40",
+            "total_marks": "7.0",
+            "passing_marks": "3.0",
+            "exam_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "start_time": "09:00",
+            "end_time": "23:59",
+            "max_attempts": "1",
+            "status": "published",
+            "integrity_preset": "standard",
+            "fullscreen_monitoring": "on",
+            "tab_switch_monitoring": "on",
+            "questions_json": json.dumps(custom_questions)
+        }, follow_redirects=True)
+        self.assertEqual(res_create.status_code, 200)
+
+        created = CollegeAssessment.find_all({"title": "DBMS Google Forms Style Exam"})
+        self.assertTrue(len(created) > 0)
+        exam = created[0]
+        self.assertEqual(len(exam.questions_data), 2)
+        qs = exam.questions
+        self.assertEqual(len(qs), 2)
+        self.assertEqual(qs[0].question_type, "mcq")
+        self.assertEqual(qs[0].correct_answers, ["opt_1"])
+        self.assertEqual(qs[1].question_type, "paragraph")
+
+        # 2. Check Edit GET Route loads properly
+        res_edit_get = self.client.get(f"/teacher/assessments/{exam.id}/edit")
+        self.assertEqual(res_edit_get.status_code, 200)
+        html_edit = res_edit_get.get_data(as_text=True)
+        self.assertIn("Edit Examination: DBMS Google Forms Style Exam", html_edit)
+        self.assertIn("Build Examination Question Paper", html_edit)
+
+        # 3. Check Edit POST Route updates questions and details
+        custom_questions[0]["marks"] = 4.0
+        res_edit_post = self.client.post(f"/teacher/assessments/{exam.id}/edit", data={
+            "title": "DBMS Google Forms Style Exam (Revised)",
+            "subject_id": str(self.subject.id),
+            "academic_year": "2",
+            "semester": "3",
+            "department": "Test Department",
+            "class_section": "Test Section",
+            "assessment_type": "Internal Assessment",
+            "duration_minutes": "50",
+            "total_marks": "9.0",
+            "passing_marks": "4.0",
+            "exam_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "start_time": "10:00",
+            "end_time": "23:59",
+            "max_attempts": "1",
+            "status": "published",
+            "integrity_preset": "strict",
+            "questions_json": json.dumps(custom_questions)
+        }, follow_redirects=True)
+        self.assertEqual(res_edit_post.status_code, 200)
+
+        updated_exam = CollegeAssessment.get_by_id(exam.id)
+        self.assertEqual(updated_exam.title, "DBMS Google Forms Style Exam (Revised)")
+        self.assertEqual(updated_exam.duration_minutes, 50)
+        self.assertEqual(updated_exam.questions[0].marks, 4.0)
+
+        # 4. Check dashboard has Edit button
+        res_dash = self.client.get("/teacher/assessments?tab=tests")
+        self.assertEqual(res_dash.status_code, 200)
+        dash_html = res_dash.get_data(as_text=True)
+        self.assertIn(f"/teacher/assessments/{exam.id}/edit", dash_html)
+        self.assertIn("Edit", dash_html)
+
+    # --------------------------------------------------------------------------
+    # 11. IST Timezone Schedule & "Live" Status
+    # --------------------------------------------------------------------------
+    def test_ist_schedule_and_live_status(self):
+        from models.academic_assessment import IST
+        now_ist = datetime.now(IST)
+        start_ist_time = (now_ist - timedelta(minutes=10)).strftime("%H:%M")
+        end_ist_time = (now_ist + timedelta(hours=2)).strftime("%H:%M")
+        date_ist_str = now_ist.strftime("%Y-%m-%d")
+
+        self._login_as(self.teacher)
+        self.client.post("/teacher/assessments/create", data={
+            "title": "IST Timezone Verified Test",
+            "subject_id": str(self.subject.id),
+            "academic_year": "2",
+            "semester": "3",
+            "department": "Test Department",
+            "class_section": "Test Section",
+            "duration_minutes": "30",
+            "total_marks": "20.0",
+            "passing_marks": "8.0",
+            "exam_date": date_ist_str,
+            "start_time": start_ist_time,
+            "end_time": end_ist_time,
+            "status": "published",
+            "integrity_preset": "standard"
+        })
+
+        created = CollegeAssessment.find_all({"title": "IST Timezone Verified Test"})
+        self.assertTrue(len(created) > 0)
+        ist_exam = created[0]
+
+        # In IST, since start_ist_time is 10 minutes ago, live_status must be "Live" (NOT "Upcoming")!
+        self.assertEqual(ist_exam.live_status, "Live")
+
+    # --------------------------------------------------------------------------
+    # 12. Student Entry Verification Gate
+    # --------------------------------------------------------------------------
+    def test_student_verification_gate_before_exam(self):
+        # Create published live test
+        test_exam = CollegeAssessment({
+            "title": "Gate Verified Unit Test",
+            "slug": "gate-verified-unit-test",
+            "subject_id": str(self.subject.id),
+            "subject_name": self.subject.name,
+            "subject_code": self.subject.code,
+            "academic_year": "2",
+            "semester": 3,
+            "class_section": "Test Section",
+            "duration_minutes": 30,
+            "total_marks": 10.0,
+            "passing_marks": 4.0,
+            "status": CollegeAssessment.STATUS_PUBLISHED,
+            "result_published": False,
+            "start_datetime": datetime.now(timezone.utc) - timedelta(hours=1),
+            "end_datetime": datetime.now(timezone.utc) + timedelta(days=2),
+            "question_ids": [str(self.q1_mcq.id)]
+        }).save()
+
+        self._login_as(self.student)
+
+        # 1. GET /teacher/exam/<slug> without active attempt must render verification gate
+        res_gate = self.client.get(f"/teacher/exam/{test_exam.slug}")
+        self.assertEqual(res_gate.status_code, 200)
+        gate_html = res_gate.get_data(as_text=True)
+        self.assertIn("Candidate Identification Details", gate_html)
+        self.assertIn("Enrollment / Roll Number", gate_html)
+
+        # 2. POST with student credentials commences the test
+        res_start = self.client.post(f"/teacher/exam/{test_exam.slug}", data={
+            "student_name": "Rohan Student Verified",
+            "enrollment_no": "2026-CSE-VERIFIED-99",
+            "student_email": "rohan.student@campus.test",
+            "semester": "3"
+        })
+        self.assertEqual(res_start.status_code, 200)
+        exam_html = res_start.get_data(as_text=True)
+        self.assertIn("SkillRock Academic Portal", exam_html)
+
+        # 3. Verify attempt was created with the student's entered enrollment
+        active_att = CollegeAssessmentAttempt.get_active_attempt(self.student.id, test_exam.id)
+        self.assertIsNotNone(active_att)
+        self.assertEqual(active_att.user_name, "Rohan Student Verified")
+        self.assertEqual(active_att.enrollment, "2026-CSE-VERIFIED-99")
+        self.assertEqual(active_att.roll_number, "2026-CSE-VERIFIED-99")
+
+        # 4. GET now directly returns exam room without re-prompting verification
+        res_resume = self.client.get(f"/teacher/exam/{test_exam.slug}")
+        self.assertEqual(res_resume.status_code, 200)
+        self.assertIn("SkillRock Academic Portal", res_resume.get_data(as_text=True))
+
+    # --------------------------------------------------------------------------
+    # 13. 7-Day Automatic Retention Cleanup
+    # --------------------------------------------------------------------------
+    def test_7_day_automatic_retention_cleanup(self):
+        # 1. Create an expired assessment (ended 8 days ago)
+        expired_test = CollegeAssessment({
+            "title": "Expired Test from Last Week",
+            "slug": "expired-test-last-week",
+            "subject_id": str(self.subject.id),
+            "subject_name": self.subject.name,
+            "class_section": "Test Section",
+            "status": CollegeAssessment.STATUS_PUBLISHED,
+            "start_datetime": datetime.now(timezone.utc) - timedelta(days=10),
+            "end_datetime": datetime.now(timezone.utc) - timedelta(days=8),
+            "created_at": datetime.now(timezone.utc) - timedelta(days=10)
+        }).save()
+
+        # Create attempt for this expired test
+        expired_att = CollegeAssessmentAttempt({
+            "user_id": str(self.student.id),
+            "user_name": self.student.name,
+            "user_email": self.student.email,
+            "assessment_id": str(expired_test.id),
+            "status": CollegeAssessmentAttempt.STATUS_SUBMITTED,
+            "submitted_at": datetime.now(timezone.utc) - timedelta(days=8)
+        }).save()
+
+        # 2. Create a fresh test (ends in 5 days)
+        fresh_test = CollegeAssessment({
+            "title": "Fresh Active Test",
+            "slug": "fresh-active-test",
+            "subject_id": str(self.subject.id),
+            "subject_name": self.subject.name,
+            "class_section": "Test Section",
+            "status": CollegeAssessment.STATUS_PUBLISHED,
+            "start_datetime": datetime.now(timezone.utc) - timedelta(hours=2),
+            "end_datetime": datetime.now(timezone.utc) + timedelta(days=5),
+            "created_at": datetime.now(timezone.utc) - timedelta(hours=2)
+        }).save()
+
+        # Run 7-day retention cleanup
+        deleted_count = CollegeAssessment.cleanup_expired_assessments(retention_days=7)
+        self.assertGreaterEqual(deleted_count, 1)
+
+        # Verify expired test & attempt are deleted
+        self.assertIsNone(CollegeAssessment.get_by_id(expired_test.id))
+        self.assertIsNone(CollegeAssessmentAttempt.get_by_id(expired_att.id))
+
+        # Verify fresh test is still present and safe
+        self.assertIsNotNone(CollegeAssessment.get_by_id(fresh_test.id))
 
 if __name__ == "__main__":
     unittest.main()

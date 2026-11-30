@@ -10,13 +10,15 @@ import re
 from bson import ObjectId
 from models.mongo import db, get_db, _to_obj_id, slugify
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
 class AcademicSubject:
     collection_name = "academic_subjects"
 
     def __init__(self, data=None):
         self._data = data or {}
         self._id = self._data.get("_id")
-        self.id = str(self._id) if self._id else ""
+        self.id = str(self._id) if self._id else str(self._data.get("id", ""))
         self.name = self._data.get("name", "")
         self.code = self._data.get("code", "")
         self.year = str(self._data.get("year", "1"))  # "1", "2", "3", "4"
@@ -182,7 +184,7 @@ class AcademicQuestion:
     def __init__(self, data=None):
         self._data = data or {}
         self._id = self._data.get("_id")
-        self.id = str(self._id) if self._id else ""
+        self.id = str(self._id) if self._id else str(self._data.get("id", ""))
         self.teacher_id = str(self._data.get("teacher_id", ""))
         self.teacher_name = self._data.get("teacher_name", "")
         self.subject_id = str(self._data.get("subject_id", ""))
@@ -334,7 +336,7 @@ class CollegeAssessment:
     def __init__(self, data=None):
         self._data = data or {}
         self._id = self._data.get("_id")
-        self.id = str(self._id) if self._id else ""
+        self.id = str(self._id) if self._id else str(self._data.get("id", ""))
         self.title = self._data.get("title", "")
         self.slug = self._data.get("slug", "") or slugify(self.title)
         self.description = self._data.get("description", "")
@@ -361,6 +363,7 @@ class CollegeAssessment:
         self.result_published = bool(self._data.get("result_published", False))
         self.result_publish_date = self._data.get("result_publish_date")
         self.question_ids = [str(qid) for qid in self._data.get("question_ids", [])]
+        self.questions_data = self._data.get("questions_data", [])
 
         # Configurable Anti-Cheat & Integrity Settings
         integrity = self._data.get("integrity_settings", {}) or {}
@@ -384,7 +387,20 @@ class CollegeAssessment:
 
     @property
     def questions(self):
-        """Resolves linked AcademicQuestion instances."""
+        """
+        Resolves linked AcademicQuestion instances.
+        If questions_data is provided (Google Forms mode), instantiates AcademicQuestion from embedded dictionaries.
+        Otherwise resolves from question_ids in the Question Bank collection.
+        """
+        if self.questions_data:
+            res = []
+            for idx, qd in enumerate(self.questions_data):
+                qd_copy = dict(qd)
+                if not qd_copy.get("id"):
+                    qd_copy["id"] = f"q_{idx + 1}"
+                res.append(AcademicQuestion(qd_copy))
+            return res
+
         if not self.question_ids:
             return []
         database = get_db()
@@ -458,6 +474,7 @@ class CollegeAssessment:
             "result_published": self.result_published,
             "result_publish_date": self.result_publish_date,
             "question_ids": self.question_ids,
+            "questions_data": self.questions_data,
             "integrity_settings": self.integrity_settings,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -469,6 +486,40 @@ class CollegeAssessment:
             self._id = res.inserted_id
             self.id = str(self._id)
         return self
+
+    @classmethod
+    def cleanup_expired_assessments(cls, retention_days=7):
+        """
+        Deletes college assessments and their associated student attempts that have expired
+        beyond the retention window (default 7 days).
+        """
+        database = get_db()
+        now = datetime.now(timezone.utc)
+        threshold = now - timedelta(days=retention_days)
+
+        # Assessments where end_datetime is older than retention_days, or created_at older than retention_days
+        query = {
+            "$or": [
+                {"end_datetime": {"$lt": threshold}},
+                {"end_datetime": None, "created_at": {"$lt": threshold}}
+            ]
+        }
+        expired_docs = list(database[cls.collection_name].find(query))
+        if not expired_docs:
+            return 0
+
+        deleted_test_ids = [str(doc["_id"]) for doc in expired_docs]
+        obj_ids = [doc["_id"] for doc in expired_docs]
+
+        # Delete associated attempts
+        database[CollegeAssessmentAttempt.collection_name].delete_many({
+            "assessment_id": {"$in": deleted_test_ids}
+        })
+        # Delete the assessments
+        database[cls.collection_name].delete_many({
+            "_id": {"$in": obj_ids}
+        })
+        return len(deleted_test_ids)
 
     @classmethod
     def get_by_id(cls, aid):
@@ -518,7 +569,7 @@ class CollegeAssessmentAttempt:
     def __init__(self, data=None):
         self._data = data or {}
         self._id = self._data.get("_id")
-        self.id = str(self._id) if self._id else ""
+        self.id = str(self._id) if self._id else str(self._data.get("id", ""))
         self.user_id = str(self._data.get("user_id", ""))
         self.user_name = self._data.get("user_name", "")
         self.user_email = self._data.get("user_email", "")

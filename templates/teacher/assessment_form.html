@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Create Examination — Teacher Assessment Suite — SkillRock{% endblock %}
+{% block title %}{% if assessment %}Edit Examination — {{ assessment.title }}{% else %}Create Examination — Teacher Assessment Suite{% endif %} — SkillRock{% endblock %}
 
 {% block content %}
 <div class="test-creation-container" style="max-width: 1040px; margin: 0 auto; padding-bottom: 60px;">
@@ -10,18 +10,27 @@
         <div style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #94A3B8; margin-bottom: 8px;">
             <a href="{{ url_for('teacher.assessments_dashboard') }}" style="color: inherit; text-decoration: none;">Teacher Workspace</a>
             <span>&bull;</span>
-            <span style="color: #818CF8; font-weight: 700;">Examination Builder</span>
+            <span style="color: #818CF8; font-weight: 700;">{% if assessment %}Edit Examination{% else %}Examination Builder{% endif %}</span>
         </div>
-        <h1 style="font-size: 1.85rem; font-weight: 800; color: #FFFFFF; margin: 0;">
-            Schedule College Examination / Unit Test
-        </h1>
-        <p style="font-size: 0.92rem; color: #94A3B8; margin-top: 4px;">
-            Configure academic scope, scheduling window, questions, and anti-cheat proctoring rules.
-        </p>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <div>
+                <h1 style="font-size: 1.85rem; font-weight: 800; color: #FFFFFF; margin: 0;">
+                    {% if assessment %}Edit Examination: {{ assessment.title }}{% else %}Schedule College Examination / Unit Test{% endif %}
+                </h1>
+                <p style="font-size: 0.92rem; color: #94A3B8; margin-top: 4px;">
+                    Build your custom question paper directly like Google Forms. Configure scheduling in Indian Standard Time (IST) and anti-cheat policies.
+                </p>
+            </div>
+            {% if assessment %}
+            <span style="background: rgba(99,102,241,0.2); color: #818CF8; border: 1px solid rgba(99,102,241,0.4); font-size: 0.78rem; font-weight: 800; padding: 6px 14px; border-radius: 8px;">
+                Mode: Editing Published Test
+            </span>
+            {% endif %}
+        </div>
     </div>
 
     <!-- Wizard Form -->
-    <form method="POST" action="{{ url_for('teacher.assessment_create') }}" style="display: flex; flex-direction: column; gap: 24px;">
+    <form id="assessmentMainForm" method="POST" action="{% if assessment %}{{ url_for('teacher.assessment_edit', aid=assessment.id) }}{% else %}{{ url_for('teacher.assessment_create') }}{% endif %}" onsubmit="return prepareFormSubmission(event);" style="display: flex; flex-direction: column; gap: 24px;">
 
         <!-- STEP 1: BASIC INFORMATION & ACADEMIC SCOPE -->
         <div style="background: var(--bg-card, #1E293B); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px;">
@@ -35,7 +44,7 @@
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Examination Title *
                     </label>
-                    <input type="text" name="title" required placeholder="e.g. Unit Test 1: Linear Algebra & Matrix Eigenvalues" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%; font-size: 0.95rem;">
+                    <input type="text" name="title" required value="{{ assessment.title if assessment else '' }}" placeholder="e.g. Unit Test 1: Linear Algebra & Matrix Eigenvalues" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%; font-size: 0.95rem;">
                 </div>
 
                 <div>
@@ -52,7 +61,9 @@
                         <option value="">-- Choose Subject --</option>
                         <option value="__custom__" style="color: #818CF8; font-weight: 700;">+ Add New Custom Subject...</option>
                         {% for sub in subjects %}
-                        <option value="{{ sub.id }}" data-year="{{ sub.year }}" data-semester="{{ sub.semester }}" data-code="{{ sub.code }}">{{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}{% if sub.semester %} &bull; Sem {{ sub.semester }}{% endif %}</option>
+                        <option value="{{ sub.id }}" data-year="{{ sub.year }}" data-semester="{{ sub.semester }}" data-code="{{ sub.code }}" {% if assessment and (assessment.subject_id == sub.id or assessment.subject_id == sub._id|string) %}selected{% endif %}>
+                            {{ sub.name }} ({{ sub.code }}) &bull; Year {{ sub.year }}{% if sub.semester %} &bull; Sem {{ sub.semester }}{% endif %}
+                        </option>
                         {% endfor %}
                     </select>
                 </div>
@@ -62,10 +73,10 @@
                         Academic Year *
                     </label>
                     <select name="academic_year" id="academicYearSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
-                        <option value="1">First Year (1st Year)</option>
-                        <option value="2">Second Year (2nd Year)</option>
-                        <option value="3">Third Year (3rd Year)</option>
-                        <option value="4">Fourth Year (4th Year)</option>
+                        <option value="1" {% if assessment and assessment.academic_year == '1' %}selected{% endif %}>First Year (1st Year)</option>
+                        <option value="2" {% if assessment and assessment.academic_year == '2' %}selected{% endif %}>Second Year (2nd Year)</option>
+                        <option value="3" {% if assessment and assessment.academic_year == '3' %}selected{% endif %}>Third Year (3rd Year)</option>
+                        <option value="4" {% if assessment and assessment.academic_year == '4' %}selected{% endif %}>Fourth Year (4th Year)</option>
                     </select>
                 </div>
 
@@ -74,14 +85,9 @@
                         Semester *
                     </label>
                     <select name="semester" id="semesterSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
-                        <option value="1">Semester 1 (1st Sem)</option>
-                        <option value="2">Semester 2 (2nd Sem)</option>
-                        <option value="3">Semester 3 (3rd Sem)</option>
-                        <option value="4">Semester 4 (4th Sem)</option>
-                        <option value="5">Semester 5 (5th Sem)</option>
-                        <option value="6">Semester 6 (6th Sem)</option>
-                        <option value="7">Semester 7 (7th Sem)</option>
-                        <option value="8">Semester 8 (8th Sem)</option>
+                        {% for sem in range(1, 9) %}
+                        <option value="{{ sem }}" {% if assessment and assessment.semester == sem %}selected{% endif %}>Semester {{ sem }} ({{ sem }}{% if sem == 1 %}st{% elif sem == 2 %}nd{% elif sem == 3 %}rd{% else %}th{% endif %} Sem)</option>
+                        {% endfor %}
                     </select>
                 </div>
 
@@ -90,13 +96,9 @@
                         Assessment Type *
                     </label>
                     <select name="assessment_type" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
-                        <option value="Unit Test">Unit Test</option>
-                        <option value="Internal Assessment">Internal Assessment</option>
-                        <option value="Mid-Semester Examination">Mid-Semester Examination</option>
-                        <option value="End-Semester Examination">End-Semester Examination</option>
-                        <option value="Coding Assessment">Coding Assessment</option>
-                        <option value="Surprise Test">Surprise Test</option>
-                        <option value="Practice Test">Practice Test</option>
+                        {% for atype in ["Unit Test", "Internal Assessment", "Mid-Semester Examination", "End-Semester Examination", "Practice Test", "Coding Assessment", "Surprise Test", "Custom Assessment"] %}
+                        <option value="{{ atype }}" {% if assessment and assessment.assessment_type == atype %}selected{% endif %}>{{ atype }}</option>
+                        {% endfor %}
                     </select>
                 </div>
 
@@ -104,66 +106,71 @@
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Class / Section Eligible
                     </label>
-                    <input type="text" name="class_section" value="All Sections" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="text" name="class_section" value="{{ assessment.class_section if assessment else 'All Sections' }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Duration (Minutes) *
                     </label>
-                    <input type="number" name="duration_minutes" value="45" min="5" max="300" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="number" name="duration_minutes" value="{{ assessment.duration_minutes if assessment else 45 }}" min="5" max="300" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Total Marks *
                     </label>
-                    <input type="number" step="1" name="total_marks" value="30" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="number" step="0.5" id="mainTotalMarks" name="total_marks" value="{{ assessment.total_marks|round(1) if assessment else 30 }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Passing Marks *
                     </label>
-                    <input type="number" step="1" name="passing_marks" value="12" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="number" step="0.5" name="passing_marks" value="{{ assessment.passing_marks|round(1) if assessment else 12 }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div style="grid-column: 1 / -1;">
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Examination Instructions &amp; Syllabus Coverage
                     </label>
-                    <textarea name="description" rows="2" placeholder="e.g. Covers Chapters 1 to 3. Scientific calculators allowed. Maintain full focus throughout the test." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 14px; width: 100%;"></textarea>
+                    <textarea name="description" rows="2" placeholder="e.g. Covers Chapters 1 to 3. Scientific calculators allowed. Maintain full focus throughout the test." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 10px 14px; width: 100%;">{{ assessment.description if assessment else '' }}</textarea>
                 </div>
             </div>
         </div>
 
-        <!-- STEP 2: SCHEDULE & AVAILABILITY -->
+        <!-- STEP 2: SCHEDULE & AVAILABILITY (IST TIMEZONE) -->
         <div style="background: var(--bg-card, #1E293B); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px;">
-            <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; margin-bottom: 18px; display: flex; align-items: center; gap: 10px;">
-                <span style="width: 28px; height: 28px; border-radius: 50%; background: #6366F1; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">2</span>
-                <span>Schedule &amp; Availability Window</span>
+            <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="width: 28px; height: 28px; border-radius: 50%; background: #6366F1; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">2</span>
+                    <span>Schedule &amp; Availability Window (Indian Standard Time - IST)</span>
+                </div>
+                <span style="font-size: 0.76rem; background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); padding: 4px 10px; border-radius: 9999px; font-weight: 700;">
+                    🕒 Auto-activates on IST time
+                </span>
             </div>
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px;">
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
-                        Exam Date (YYYY-MM-DD)
+                        Exam Date (YYYY-MM-DD) *
                     </label>
-                    <input type="date" name="exam_date" value="{{ None }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="date" name="exam_date" required value="{{ exam_date_val }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
-                        Window Opening Time
+                        Window Opening Time (IST) *
                     </label>
-                    <input type="time" name="start_time" value="09:00" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="time" name="start_time" required value="{{ start_time_val }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
-                        Window Closing Time
+                        Window Closing Time (IST) *
                     </label>
-                    <input type="time" name="end_time" value="23:59" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <input type="time" name="end_time" required value="{{ end_time_val }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
                 <div>
@@ -171,49 +178,51 @@
                         Maximum Allowed Attempts
                     </label>
                     <select name="max_attempts" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
-                        <option value="1">1 Attempt (Strict Examination)</option>
-                        <option value="2">2 Attempts (Internal Review)</option>
-                        <option value="3">3 Attempts (Practice Mode)</option>
+                        <option value="1" {% if assessment and assessment.max_attempts == 1 %}selected{% endif %}>1 Attempt (Strict Examination)</option>
+                        <option value="2" {% if assessment and assessment.max_attempts == 2 %}selected{% endif %}>2 Attempts (Internal Review)</option>
+                        <option value="3" {% if assessment and assessment.max_attempts == 3 %}selected{% endif %}>3 Attempts (Practice Mode)</option>
                     </select>
                 </div>
             </div>
         </div>
 
-        <!-- STEP 3: QUESTION SELECTION FROM QUESTION BANK -->
+        <!-- STEP 3: GOOGLE FORMS STYLE QUESTION PAPER BUILDER -->
         <div style="background: var(--bg-card, #1E293B); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
-                <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
                     <span style="width: 28px; height: 28px; border-radius: 50%; background: #6366F1; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 0.85rem;">3</span>
-                    <span>Link Questions from Question Bank</span>
+                    <div>
+                        <div style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF;">
+                            Build Examination Question Paper
+                        </div>
+                        <div style="font-size: 0.8rem; color: #94A3B8; margin-top: 2px;">
+                            Create custom questions directly for this exam like Google Forms (MCQ with answer key or Paragraph with rubric).
+                        </div>
+                    </div>
                 </div>
+
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <button type="button" onclick="openAddQuestionModal()" style="background: rgba(99,102,241,0.18); border: 1.5px solid rgba(99,102,241,0.45); color: #A5B4FC; font-size: 0.82rem; font-weight: 700; border-radius: 8px; padding: 6px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s;">
-                        <i data-lucide="plus-circle" style="width: 15px; height: 15px;"></i>
-                        <span>+ Create Question (MCQ / Paragraph)</span>
+                    <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 6px 12px; font-size: 0.82rem; font-weight: 700; color: #F1F5F9;">
+                        Paper Total: <span id="builderTotalQuestionsBadge" style="color: #818CF8;">0 Questions</span> &bull; <span id="builderTotalMarksBadge" style="color: #10B981;">0 Marks</span>
+                    </div>
+                    <button type="button" onclick="addQuestionCard('mcq')" class="btn btn-sm" style="background: linear-gradient(135deg, #6366F1, #4F46E5); color: #FFFFFF; border: none; padding: 8px 14px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(99,102,241,0.25);">
+                        <i data-lucide="plus-circle" style="width: 14px; height: 14px;"></i>
+                        <span>+ Add MCQ Question</span>
                     </button>
-                    <span style="font-size: 0.78rem; color: #818CF8; font-weight: 700;">Select questions to attach</span>
+                    <button type="button" onclick="addQuestionCard('paragraph')" class="btn btn-sm" style="background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); padding: 8px 14px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="file-text" style="width: 14px; height: 14px;"></i>
+                        <span>+ Add Paragraph Question</span>
+                    </button>
                 </div>
             </div>
 
-            <div id="questionListContainer" style="max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px;">
-                {% for q in questions %}
-                <label class="question-checkbox-item" data-qid="{{ q.id }}" style="display: flex; align-items: flex-start; gap: 12px; background: rgba(0,0,0,0.22); padding: 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.06); cursor: pointer; transition: border-color 0.2s;">
-                    <input type="checkbox" name="question_ids" value="{{ q.id }}" style="margin-top: 4px; accent-color: #6366F1; transform: scale(1.15);">
-                    <div style="flex: 1;">
-                        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap;">
-                            <span style="background: rgba(99,102,241,0.2); color: #818CF8; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 4px;">{{ q.question_type|upper }}</span>
-                            <span style="font-size: 0.75rem; color: #94A3B8;">{{ q.subject_name }} &bull; Topic: {{ q.topic }}</span>
-                            <span style="font-size: 0.75rem; color: #F59E0B; font-weight: 700;">{{ q.marks }} Marks</span>
-                        </div>
-                        <div style="font-size: 0.88rem; color: #F1F5F9; font-weight: 600;">{{ q.question_text|truncate(120) }}</div>
-                    </div>
-                </label>
-                {% else %}
-                <div id="noQuestionsNotice" style="text-align: center; padding: 24px; color: #94A3B8; font-size: 0.88rem;">
-                    No questions in the Question Bank yet. Click <strong>"+ Create Question (MCQ / Paragraph)"</strong> above to add questions on the fly!
-                </div>
-                {% endfor %}
+            <!-- Dynamic Google Forms Question Cards Container -->
+            <div id="googleFormsContainer" style="display: flex; flex-direction: column; gap: 16px; margin-top: 14px;">
+                <!-- Injected via JavaScript -->
             </div>
+
+            <!-- Hidden field serializing the question paper -->
+            <input type="hidden" name="questions_json" id="questionsJsonInput" value="">
         </div>
 
         <!-- STEP 4: CONFIGURABLE ANTI-CHEAT & PROCTORING POLICIES -->
@@ -226,7 +235,7 @@
             <!-- Integrity Presets Radio Cards -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 22px;">
                 <label style="background: rgba(0,0,0,0.2); border: 1.5px solid rgba(99,102,241,0.3); border-radius: 12px; padding: 16px; cursor: pointer; display: flex; gap: 10px;">
-                    <input type="radio" name="integrity_preset" value="standard" checked style="accent-color: #6366F1; margin-top: 2px;">
+                    <input type="radio" name="integrity_preset" value="standard" {% if not assessment or assessment.integrity_settings.preset == 'standard' %}checked{% endif %} style="accent-color: #6366F1; margin-top: 2px;">
                     <div>
                         <div style="font-size: 0.95rem; font-weight: 800; color: #FFFFFF;">Standard Examination</div>
                         <div style="font-size: 0.78rem; color: #94A3B8; margin-top: 3px;">
@@ -236,7 +245,7 @@
                 </label>
 
                 <label style="background: rgba(0,0,0,0.2); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px; cursor: pointer; display: flex; gap: 10px;">
-                    <input type="radio" name="integrity_preset" value="basic" style="accent-color: #6366F1; margin-top: 2px;">
+                    <input type="radio" name="integrity_preset" value="basic" {% if assessment and assessment.integrity_settings.preset == 'basic' %}checked{% endif %} style="accent-color: #6366F1; margin-top: 2px;">
                     <div>
                         <div style="font-size: 0.95rem; font-weight: 800; color: #FFFFFF;">Basic Monitoring</div>
                         <div style="font-size: 0.78rem; color: #94A3B8; margin-top: 3px;">
@@ -246,7 +255,7 @@
                 </label>
 
                 <label style="background: rgba(0,0,0,0.2); border: 1.5px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px; cursor: pointer; display: flex; gap: 10px;">
-                    <input type="radio" name="integrity_preset" value="strict" style="accent-color: #6366F1; margin-top: 2px;">
+                    <input type="radio" name="integrity_preset" value="strict" {% if assessment and assessment.integrity_settings.preset == 'strict' %}checked{% endif %} style="accent-color: #6366F1; margin-top: 2px;">
                     <div>
                         <div style="font-size: 0.95rem; font-weight: 800; color: #FFFFFF;">Strict Examination</div>
                         <div style="font-size: 0.78rem; color: #94A3B8; margin-top: 3px;">
@@ -260,39 +269,39 @@
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Fullscreen Entry Enforcement</span>
-                    <input type="checkbox" name="fullscreen_monitoring" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="fullscreen_monitoring" {% if not assessment or assessment.integrity_settings.fullscreen_monitoring %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Tab-Switch &amp; Window Blur Tracking</span>
-                    <input type="checkbox" name="tab_switch_monitoring" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="tab_switch_monitoring" {% if not assessment or assessment.integrity_settings.tab_switch_monitoring %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Block Copy &amp; Paste Operations</span>
-                    <input type="checkbox" name="copy_paste_monitoring" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="copy_paste_monitoring" {% if not assessment or assessment.integrity_settings.copy_paste_monitoring %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Disable Right-Click &amp; Context Menu</span>
-                    <input type="checkbox" name="context_menu_monitoring" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="context_menu_monitoring" {% if not assessment or assessment.integrity_settings.context_menu_monitoring %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Randomize Question Order per Student</span>
-                    <input type="checkbox" name="randomize_questions" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="randomize_questions" {% if not assessment or assessment.integrity_settings.randomize_questions %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Auto-Submit on Warning Threshold</span>
-                    <input type="checkbox" name="auto_submit_on_limit" checked style="accent-color: #6366F1; transform: scale(1.15);">
+                    <input type="checkbox" name="auto_submit_on_limit" {% if not assessment or assessment.integrity_settings.auto_submit_on_limit %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>
             </div>
         </div>
 
         <!-- SUBMIT & PUBLISH BAR -->
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <a href="{{ url_for('teacher.assessments_dashboard') }}" class="btn btn-secondary" style="border-radius: 12px; padding: 12px 24px;">
+            <a href="{{ url_for('teacher.assessments_dashboard', tab='tests') }}" class="btn btn-secondary" style="border-radius: 12px; padding: 12px 24px;">
                 Cancel
             </a>
 
@@ -300,8 +309,8 @@
                 <button type="submit" name="status" value="draft" class="btn btn-secondary" style="border-radius: 12px; padding: 12px 20px; font-weight: 600;">
                     Save as Draft
                 </button>
-                <button type="submit" name="status" value="published" class="btn btn-primary" style="background: linear-gradient(135deg, #6366F1, #8B5CF6); border: none; border-radius: 12px; padding: 12px 28px; font-weight: 800; box-shadow: 0 4px 15px rgba(99,102,241,0.35);">
-                    Publish Examination
+                <button type="submit" name="status" value="published" class="btn btn-primary" style="background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 12px; padding: 12px 28px; font-weight: 800; box-shadow: 0 4px 15px rgba(16,185,129,0.35);">
+                    {% if assessment %}Update Examination{% else %}Publish Examination{% endif %}
                 </button>
             </div>
         </div>
@@ -322,7 +331,7 @@
         </div>
 
         <div style="font-size: 0.84rem; color: #94A3B8; margin-bottom: 18px;">
-            Define any subject for any semester and academic year. It will instantly be selectable for this examination and future assessments.
+            Define any subject for any semester and academic year. It will instantly be selectable for this examination.
         </div>
 
         <form id="customSubjectForm" onsubmit="submitAddSubject(event)" style="display: flex; flex-direction: column; gap: 14px;">
@@ -351,14 +360,9 @@
                 <div>
                     <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Semester *</label>
                     <select id="modalSubjSem" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
-                        <option value="1">Semester 1</option>
-                        <option value="2">Semester 2</option>
-                        <option value="3">Semester 3</option>
-                        <option value="4">Semester 4</option>
-                        <option value="5">Semester 5</option>
-                        <option value="6">Semester 6</option>
-                        <option value="7">Semester 7</option>
-                        <option value="8">Semester 8</option>
+                        {% for s in range(1, 9) %}
+                        <option value="{{ s }}">Semester {{ s }}</option>
+                        {% endfor %}
                     </select>
                 </div>
                 <div>
@@ -379,92 +383,320 @@
     </div>
 </div>
 
-<!-- Modal 2: Quick Create Question (MCQ / Paragraph) inside Exam Builder -->
-<div id="addQuestionModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px); z-index: 2000; align-items: center; justify-content: center; padding: 20px;">
-    <div style="background: #1E293B; border: 1.5px solid rgba(99,102,241,0.4); border-radius: 18px; width: 100%; max-width: 640px; padding: 26px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); max-height: 90vh; overflow-y: auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <i data-lucide="help-circle" style="color: #10B981; width: 22px; height: 22px;"></i>
-                <h3 style="font-size: 1.2rem; font-weight: 800; color: #FFFFFF; margin: 0;">Add Question to Bank &amp; Link</h3>
-            </div>
-            <button type="button" onclick="closeAddQuestionModal()" style="background: none; border: none; color: #94A3B8; font-size: 1.6rem; cursor: pointer; line-height: 1;">&times;</button>
-        </div>
-
-        <!-- Question Type Pill Toggle -->
-        <div style="display: flex; gap: 8px; background: rgba(0,0,0,0.25); padding: 4px; border-radius: 10px; margin-bottom: 18px;">
-            <button type="button" id="tabTypeMcq" onclick="setInlineQuestionType('mcq')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: #6366F1; color: #FFFFFF; transition: all 0.2s;">
-                🔘 MCQ Quiz
-            </button>
-            <button type="button" id="tabTypeParagraph" onclick="setInlineQuestionType('paragraph')" style="flex: 1; padding: 8px 12px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; background: transparent; color: #94A3B8; transition: all 0.2s;">
-                📝 Paragraph / Descriptive
-            </button>
-        </div>
-
-        <form id="inlineQuestionForm" onsubmit="submitAddQuestion(event)" style="display: flex; flex-direction: column; gap: 14px;">
-            <input type="hidden" id="modalQType" value="mcq">
-
-            <div>
-                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Question Statement / Formulation *</label>
-                <textarea id="modalQText" rows="3" required placeholder="Write question statement, problem formulation, or descriptive prompt..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;"></textarea>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                <div>
-                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Topic / Chapter</label>
-                    <input type="text" id="modalQTopic" placeholder="e.g. Binary Trees, Thermodynamics" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
-                </div>
-                <div>
-                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Marks *</label>
-                    <input type="number" step="0.5" id="modalQMarks" value="2.0" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 9px 12px; width: 100%;">
-                </div>
-            </div>
-
-            <!-- MCQ Fields (Radio Options) -->
-            <div id="mcqFieldsContainer">
-                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
-                    Options (Select radio button for the correct answer)
-                </label>
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
-                        <input type="radio" name="modal_correct_opt" value="0" checked style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
-                        <input type="text" id="modalOpt1" placeholder="Option 1 (e.g. O(log N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
-                        <input type="radio" name="modal_correct_opt" value="1" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
-                        <input type="text" id="modalOpt2" placeholder="Option 2 (e.g. O(N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
-                        <input type="radio" name="modal_correct_opt" value="2" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
-                        <input type="text" id="modalOpt3" placeholder="Option 3 (e.g. O(N log N))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.2); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
-                        <input type="radio" name="modal_correct_opt" value="3" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;" title="Mark as correct answer">
-                        <input type="text" id="modalOpt4" placeholder="Option 4 (e.g. O(1))" class="form-control" style="background: transparent; border: none; color: #FFFFFF; width: 100%; outline: none; font-size: 0.9rem;">
-                    </div>
-                </div>
-            </div>
-
-            <!-- Paragraph / Descriptive Fields -->
-            <div id="paragraphFieldsContainer" style="display: none;">
-                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">
-                    Model Answer / Evaluation Rubric (Optional)
-                </label>
-                <textarea id="modalQRubric" rows="3" placeholder="Key points, grading criteria, keywords or sample answer expected from student..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;"></textarea>
-            </div>
-
-            <div id="questionModalError" style="display: none; background: rgba(239,68,68,0.15); color: #EF4444; border: 1px solid rgba(239,68,68,0.3); border-radius: 8px; padding: 8px 12px; font-size: 0.82rem;"></div>
-
-            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px;">
-                <button type="button" onclick="closeAddQuestionModal()" class="btn btn-secondary" style="border-radius: 10px; padding: 9px 18px;">Cancel</button>
-                <button type="submit" id="btnSaveQuestion" class="btn btn-primary" style="background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 10px; padding: 9px 22px; font-weight: 700;">
-                    Save &amp; Attach Question
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
 <script>
+    // State to store custom Google Forms questions
+    let questionItems = [];
+
+    // Preloaded questions if in Edit Mode or if assessment has questions_data
+    {% if assessment and assessment.questions_data %}
+    try {
+        questionItems = {{ assessment.questions_data|tojson }};
+    } catch(e) {
+        questionItems = [];
+    }
+    {% elif assessment and assessment.questions %}
+    // If old test has questions from question_ids, map them into questions_data structure
+    try {
+        questionItems = [
+            {% for q in assessment.questions %}
+            {
+                id: "{{ q.id }}",
+                question_type: "{{ q.question_type }}",
+                question_text: {{ q.question_text|tojson }},
+                marks: {{ q.marks }},
+                topic: {{ q.topic|tojson }},
+                options: {{ q.options|tojson }},
+                correct_answers: {{ q.correct_answers|tojson }},
+                evaluation_rubric: {{ q.evaluation_rubric|tojson }}
+            },
+            {% endfor %}
+        ];
+    } catch(e) {
+        questionItems = [];
+    }
+    {% endif %}
+
+    document.addEventListener("DOMContentLoaded", function() {
+        if (questionItems.length === 0) {
+            // Add a default MCQ question to get the teacher started
+            addQuestionCard('mcq', {
+                question_text: '',
+                marks: 2.0,
+                options: [
+                    { id: 'opt_1', text: '' },
+                    { id: 'opt_2', text: '' },
+                    { id: 'opt_3', text: '' },
+                    { id: 'opt_4', text: '' }
+                ],
+                correct_answers: ['opt_1']
+            });
+        } else {
+            renderAllQuestions();
+        }
+    });
+
+    function addQuestionCard(type, data = null) {
+        const nextIdx = questionItems.length + 1;
+        const newQ = data || {
+            id: `q_${Date.now()}_${nextIdx}`,
+            question_type: type,
+            question_text: '',
+            marks: type === 'mcq' ? 2.0 : 5.0,
+            topic: '',
+            options: type === 'mcq' ? [
+                { id: 'opt_1', text: '' },
+                { id: 'opt_2', text: '' },
+                { id: 'opt_3', text: '' },
+                { id: 'opt_4', text: '' }
+            ] : [],
+            correct_answers: type === 'mcq' ? ['opt_1'] : [],
+            evaluation_rubric: ''
+        };
+        questionItems.push(newQ);
+        renderAllQuestions();
+        updateSummaryBadges();
+        
+        // Scroll to the newly added question card
+        setTimeout(() => {
+            const container = document.getElementById('googleFormsContainer');
+            if (container && container.lastElementChild) {
+                container.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }, 100);
+    }
+
+    function removeQuestionCard(index) {
+        if (questionItems.length <= 1) {
+            alert('Your examination paper must have at least one question.');
+            return;
+        }
+        if (confirm(`Remove Question ${index + 1}?`)) {
+            questionItems.splice(index, 1);
+            renderAllQuestions();
+            updateSummaryBadges();
+        }
+    }
+
+    function addOptionToQuestion(qIndex) {
+        const q = questionItems[qIndex];
+        if (!q.options) q.options = [];
+        const optNum = q.options.length + 1;
+        q.options.push({ id: `opt_${Date.now()}_${optNum}`, text: '' });
+        renderAllQuestions();
+    }
+
+    function removeOptionFromQuestion(qIndex, optIndex) {
+        const q = questionItems[qIndex];
+        if (q.options && q.options.length > 2) {
+            const removedOpt = q.options[optIndex];
+            q.options.splice(optIndex, 1);
+            // If the removed option was the correct answer, default to first option
+            if (q.correct_answers && q.correct_answers.includes(removedOpt.id)) {
+                q.correct_answers = [q.options[0].id];
+            }
+            renderAllQuestions();
+        } else {
+            alert('MCQ questions require at least 2 options.');
+        }
+    }
+
+    function renderAllQuestions() {
+        const container = document.getElementById('googleFormsContainer');
+        container.innerHTML = '';
+
+        questionItems.forEach((q, idx) => {
+            const card = document.createElement('div');
+            card.className = 'google-form-card';
+            card.style.background = 'rgba(15, 23, 42, 0.75)';
+            card.style.border = '1.5px solid rgba(255,255,255,0.08)';
+            card.style.borderRadius = '14px';
+            card.style.padding = '20px';
+            card.style.display = 'flex';
+            card.style.flexDirection = 'column';
+            card.style.gap = '14px';
+            card.style.boxShadow = '0 4px 14px rgba(0,0,0,0.2)';
+            card.style.position = 'relative';
+
+            const isMcq = q.question_type === 'mcq';
+
+            // Card Header
+            let headerHtml = `
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="background: #6366F1; color: #FFFFFF; font-size: 0.78rem; font-weight: 800; padding: 3px 10px; border-radius: 6px;">
+                            Question ${idx + 1}
+                        </span>
+                        <span style="background: ${isMcq ? 'rgba(99,102,241,0.18)' : 'rgba(16,185,129,0.18)'}; color: ${isMcq ? '#818CF8' : '#10B981'}; font-size: 0.75rem; font-weight: 800; padding: 2px 8px; border-radius: 6px;">
+                            ${isMcq ? '🔘 Single Choice MCQ' : '📝 Paragraph / Descriptive'}
+                        </span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <label style="font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">Marks:</label>
+                            <input type="number" step="0.5" min="0.5" max="100" value="${q.marks || 2.0}" onchange="updateQuestionField(${idx}, 'marks', parseFloat(this.value) || 1.0)" style="width: 65px; background: #0F172A; color: #F59E0B; font-weight: 800; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 4px 8px; font-size: 0.85rem; text-align: center;">
+                        </div>
+                        <button type="button" onclick="removeQuestionCard(${idx})" style="background: rgba(239,68,68,0.12); color: #EF4444; border: 1px solid rgba(239,68,68,0.25); border-radius: 6px; padding: 4px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                            <i data-lucide="trash-2" style="width: 13px; height: 13px;"></i>
+                            <span>Remove</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            // Card Prompt / Question Statement
+            let promptHtml = `
+                <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                        Question Statement / Problem Prompt *
+                    </label>
+                    <textarea rows="2" placeholder="e.g. What is the time complexity of binary search? or Explain the ACID properties of DBMS with examples." oninput="updateQuestionField(${idx}, 'question_text', this.value)" style="width: 100%; background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px 12px; font-size: 0.92rem; outline: none;">${escapeHtml(q.question_text || '')}</textarea>
+                </div>
+            `;
+
+            // Options if MCQ
+            let bodyHtml = '';
+            if (isMcq) {
+                let optionsListHtml = '';
+                const options = q.options || [];
+                const currentCorrect = (q.correct_answers && q.correct_answers[0]) || (options[0] ? options[0].id : '');
+
+                options.forEach((opt, optIdx) => {
+                    const isChecked = opt.id === currentCorrect;
+                    optionsListHtml += `
+                        <div style="display: flex; align-items: center; gap: 10px; background: ${isChecked ? 'rgba(16, 185, 129, 0.08)' : 'rgba(0,0,0,0.2)'}; border: 1px solid ${isChecked ? 'rgba(16, 185, 129, 0.4)' : 'rgba(255,255,255,0.06)'}; border-radius: 8px; padding: 8px 12px; transition: all 0.2s;">
+                            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; margin: 0;" title="Click radio button to mark as correct answer">
+                                <input type="radio" name="correct_opt_${idx}" value="${opt.id}" ${isChecked ? 'checked' : ''} onchange="setQuestionCorrectOption(${idx}, '${opt.id}')" style="accent-color: #10B981; transform: scale(1.2); cursor: pointer;">
+                                <span style="font-size: 0.76rem; font-weight: 700; color: ${isChecked ? '#10B981' : '#94A3B8'};">
+                                    Option ${optIdx + 1}${isChecked ? ' (Correct Answer)' : ''}
+                                </span>
+                            </label>
+                            <input type="text" placeholder="Enter option text..." value="${escapeHtml(opt.text || '')}" oninput="updateOptionText(${idx}, ${optIdx}, this.value)" style="flex: 1; background: transparent; border: none; color: #FFFFFF; font-size: 0.88rem; outline: none; padding: 2px 6px;">
+                            ${options.length > 2 ? `
+                            <button type="button" onclick="removeOptionFromQuestion(${idx}, ${optIdx})" style="background: none; border: none; color: #64748B; cursor: pointer; padding: 2px 6px; font-size: 1rem;" title="Remove this option">&times;</button>
+                            ` : ''}
+                        </div>
+                    `;
+                });
+
+                bodyHtml = `
+                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <label style="font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase;">
+                                Answer Choices (Select the radio button for the correct answer)
+                            </label>
+                            <button type="button" onclick="addOptionToQuestion(${idx})" style="background: none; border: none; color: #818CF8; font-size: 0.76rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px; padding: 0;">
+                                <i data-lucide="plus" style="width: 12px; height: 12px;"></i> + Add Another Option
+                            </button>
+                        </div>
+                        <div style="display: flex; flex-direction: column; gap: 8px;">
+                            ${optionsListHtml}
+                        </div>
+                    </div>
+                `;
+            } else {
+                // Paragraph / Descriptive Evaluation Rubric
+                bodyHtml = `
+                    <div>
+                        <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">
+                            Model Answer &bull; Grading Rubric &bull; Key Points (Optional)
+                        </label>
+                        <textarea rows="2" placeholder="Key points or rubric keywords expected from students for manual/rubric grading..." oninput="updateQuestionField(${idx}, 'evaluation_rubric', this.value)" style="width: 100%; background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; outline: none;">${escapeHtml(q.evaluation_rubric || '')}</textarea>
+                    </div>
+                `;
+            }
+
+            card.innerHTML = headerHtml + promptHtml + bodyHtml;
+            container.appendChild(card);
+        });
+
+        if (window.lucide) {
+            window.lucide.createIcons();
+        }
+        updateSummaryBadges();
+    }
+
+    function updateQuestionField(idx, field, val) {
+        if (questionItems[idx]) {
+            questionItems[idx][field] = val;
+            if (field === 'marks') {
+                updateSummaryBadges();
+            }
+        }
+    }
+
+    function updateOptionText(qIdx, optIdx, val) {
+        if (questionItems[qIdx] && questionItems[qIdx].options && questionItems[qIdx].options[optIdx]) {
+            questionItems[qIdx].options[optIdx].text = val;
+        }
+    }
+
+    function setQuestionCorrectOption(qIdx, optId) {
+        if (questionItems[qIdx]) {
+            questionItems[qIdx].correct_answers = [optId];
+            renderAllQuestions();
+        }
+    }
+
+    function updateSummaryBadges() {
+        const totalCount = questionItems.length;
+        const totalMarks = questionItems.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0);
+        
+        const qBadge = document.getElementById('builderTotalQuestionsBadge');
+        const mBadge = document.getElementById('builderTotalMarksBadge');
+        if (qBadge) qBadge.innerText = `${totalCount} Question${totalCount !== 1 ? 's' : ''}`;
+        if (mBadge) mBadge.innerText = `${totalMarks} Marks`;
+
+        // Automatically update the main Total Marks field if teacher hasn't manually decoupled it
+        const mainMarksInput = document.getElementById('mainTotalMarks');
+        if (mainMarksInput && totalMarks > 0) {
+            mainMarksInput.value = totalMarks;
+        }
+    }
+
+    function prepareFormSubmission(e) {
+        if (questionItems.length === 0) {
+            alert('Please add at least one question to this examination paper.');
+            e.preventDefault();
+            return false;
+        }
+
+        // Validate that all questions have statements
+        for (let i = 0; i < questionItems.length; i++) {
+            const q = questionItems[i];
+            if (!q.question_text || !q.question_text.trim()) {
+                alert(`Question ${i + 1} statement is empty. Please enter the question prompt.`);
+                e.preventDefault();
+                return false;
+            }
+            if (q.question_type === 'mcq') {
+                const filledOpts = (q.options || []).filter(o => o.text && o.text.trim());
+                if (filledOpts.length < 2) {
+                    alert(`Question ${i + 1} (MCQ) must have at least 2 non-empty options.`);
+                    e.preventDefault();
+                    return false;
+                }
+                if (!q.correct_answers || q.correct_answers.length === 0) {
+                    q.correct_answers = [filledOpts[0].id];
+                }
+            }
+        }
+
+        // Serialize into hidden JSON field
+        const serialized = JSON.stringify(questionItems);
+        document.getElementById('questionsJsonInput').value = serialized;
+        return true;
+    }
+
+    function escapeHtml(text) {
+        if (!text) return '';
+        return text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
     function handleSubjectChange(sel) {
         if (sel.value === '__custom__') {
             openAddSubjectModal();
@@ -486,7 +718,6 @@
     function openAddSubjectModal() {
         const modal = document.getElementById('addSubjectModal');
         modal.style.display = 'flex';
-        // Pre-fill year and sem with current wizard selections
         const curYr = document.getElementById('academicYearSelect').value;
         const curSem = document.getElementById('semesterSelect').value;
         if (curYr) document.getElementById('modalSubjYear').value = curYr;
@@ -537,7 +768,6 @@
             if (data.success && data.subject) {
                 const sub = data.subject;
                 const subjSel = document.getElementById('subjectSelect');
-                // Create and insert new option right after the "+ Add New..." item
                 const newOpt = document.createElement('option');
                 newOpt.value = sub.id;
                 newOpt.dataset.year = sub.year;
@@ -547,7 +777,6 @@
                 subjSel.appendChild(newOpt);
                 subjSel.value = sub.id;
 
-                // Sync year & semester selects
                 document.getElementById('academicYearSelect').value = sub.year;
                 document.getElementById('semesterSelect').value = sub.semester;
 
@@ -563,159 +792,6 @@
         } finally {
             btn.disabled = false;
             btn.innerText = 'Save & Select Subject';
-        }
-    }
-
-    function openAddQuestionModal() {
-        document.getElementById('addQuestionModal').style.display = 'flex';
-        document.getElementById('modalQText').focus();
-    }
-
-    function closeAddQuestionModal() {
-        document.getElementById('addQuestionModal').style.display = 'none';
-        document.getElementById('questionModalError').style.display = 'none';
-    }
-
-    function setInlineQuestionType(type) {
-        document.getElementById('modalQType').value = type;
-        const mcqTab = document.getElementById('tabTypeMcq');
-        const paraTab = document.getElementById('tabTypeParagraph');
-        const mcqFields = document.getElementById('mcqFieldsContainer');
-        const paraFields = document.getElementById('paragraphFieldsContainer');
-
-        if (type === 'mcq') {
-            mcqTab.style.background = '#6366F1';
-            mcqTab.style.color = '#FFFFFF';
-            paraTab.style.background = 'transparent';
-            paraTab.style.color = '#94A3B8';
-            mcqFields.style.display = 'block';
-            paraFields.style.display = 'none';
-            document.getElementById('modalQMarks').value = '2.0';
-        } else {
-            paraTab.style.background = '#10B981';
-            paraTab.style.color = '#FFFFFF';
-            mcqTab.style.background = 'transparent';
-            mcqTab.style.color = '#94A3B8';
-            mcqFields.style.display = 'none';
-            paraFields.style.display = 'block';
-            document.getElementById('modalQMarks').value = '5.0';
-        }
-    }
-
-    async function submitAddQuestion(e) {
-        e.preventDefault();
-        const btn = document.getElementById('btnSaveQuestion');
-        const errDiv = document.getElementById('questionModalError');
-        errDiv.style.display = 'none';
-
-        const qType = document.getElementById('modalQType').value;
-        const qText = document.getElementById('modalQText').value.trim();
-        const topic = document.getElementById('modalQTopic').value.trim() || 'General';
-        const marks = parseFloat(document.getElementById('modalQMarks').value) || 2.0;
-        const rubric = document.getElementById('modalQRubric').value.trim();
-
-        const subjSel = document.getElementById('subjectSelect');
-        const subject_id = subjSel.value && subjSel.value !== '__custom__' ? subjSel.value : '';
-
-        if (!qText) {
-            errDiv.innerText = 'Question statement is required.';
-            errDiv.style.display = 'block';
-            return;
-        }
-
-        let options = [];
-        let correct_answers = [];
-        if (qType === 'mcq') {
-            const opt1 = document.getElementById('modalOpt1').value.trim();
-            const opt2 = document.getElementById('modalOpt2').value.trim();
-            const opt3 = document.getElementById('modalOpt3').value.trim();
-            const opt4 = document.getElementById('modalOpt4').value.trim();
-            const texts = [opt1, opt2, opt3, opt4];
-            texts.forEach((txt, idx) => {
-                if (txt) {
-                    options.push({ id: `opt_${idx + 1}`, text: txt });
-                }
-            });
-            if (options.length < 2) {
-                errDiv.innerText = 'Please provide at least 2 options for an MCQ.';
-                errDiv.style.display = 'block';
-                return;
-            }
-            const checkedRadio = document.querySelector('input[name="modal_correct_opt"]:checked');
-            const chosenIdx = checkedRadio ? parseInt(checkedRadio.value) : 0;
-            correct_answers = [`opt_${chosenIdx + 1}`];
-        }
-
-        btn.disabled = true;
-        btn.innerText = 'Saving...';
-
-        try {
-            const res = await fetch("{{ url_for('teacher.question_create') }}", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-Requested-With": "XMLHttpRequest"
-                },
-                body: JSON.stringify({
-                    subject_id: subject_id,
-                    topic: topic,
-                    question_text: qText,
-                    question_type: qType,
-                    marks: marks,
-                    options: options,
-                    correct_answers: correct_answers,
-                    evaluation_rubric: rubric
-                })
-            });
-            const data = await res.json();
-            if (data.success && data.question) {
-                const q = data.question;
-                const container = document.getElementById('questionListContainer');
-                const noNotice = document.getElementById('noQuestionsNotice');
-                if (noNotice) noNotice.remove();
-
-                // Build new checkbox card
-                const label = document.createElement('label');
-                label.className = 'question-checkbox-item';
-                label.style.display = 'flex';
-                label.style.alignItems = 'flex-start';
-                label.style.gap = '12px';
-                label.style.background = 'rgba(16, 185, 129, 0.12)';
-                label.style.padding = '14px';
-                label.style.borderRadius = '10px';
-                label.style.border = '1.5px solid #10B981';
-                label.style.cursor = 'pointer';
-                label.style.transition = 'all 0.3s ease';
-
-                label.innerHTML = `
-                    <input type="checkbox" name="question_ids" value="${q.id}" checked style="margin-top: 4px; accent-color: #6366F1; transform: scale(1.15);">
-                    <div style="flex: 1;">
-                        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap;">
-                            <span style="background: rgba(16, 185, 129, 0.25); color: #10B981; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 4px;">${q.question_type.toUpperCase()}</span>
-                            <span style="font-size: 0.75rem; color: #94A3B8;">${q.subject_name || 'General'} &bull; Topic: ${q.topic}</span>
-                            <span style="font-size: 0.75rem; color: #F59E0B; font-weight: 700;">${q.marks} Marks</span>
-                            <span style="font-size: 0.72rem; color: #10B981; font-weight: 700;">✨ Just Added</span>
-                        </div>
-                        <div style="font-size: 0.88rem; color: #F1F5F9; font-weight: 600;">${q.question_text}</div>
-                    </div>
-                `;
-
-                container.prepend(label);
-                container.scrollTop = 0;
-
-                closeAddQuestionModal();
-                document.getElementById('inlineQuestionForm').reset();
-                setInlineQuestionType('mcq');
-            } else {
-                errDiv.innerText = data.error || 'Failed to save question.';
-                errDiv.style.display = 'block';
-            }
-        } catch (err) {
-            errDiv.innerText = 'Network error while adding question: ' + err.message;
-            errDiv.style.display = 'block';
-        } finally {
-            btn.disabled = false;
-            btn.innerText = 'Save & Attach Question';
         }
     }
 </script>

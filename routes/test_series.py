@@ -229,6 +229,7 @@ def landing():
     from models.mongo import get_db
     db = get_db()
     seed_default_academic_curriculum(db)
+    CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
     selected_year = request.args.get("year", "1").strip()
     if selected_year not in ["1", "2", "3", "4"]:

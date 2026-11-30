@@ -17,7 +17,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_required, current_user
 
 from models.academic_assessment import (
-    AcademicSubject, AcademicQuestion, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum
+    AcademicSubject, AcademicQuestion, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum, IST
 )
 from models.mongo import get_db, _to_obj_id, slugify, User
 
@@ -47,6 +47,8 @@ def assessments_dashboard():
     _require_teacher_or_admin()
     db = get_db()
     seed_default_academic_curriculum(db)
+    # 7-day retention policy: automatically clean up tests and attempts expired > 7 days
+    CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
     # Teachers see their own assessments, Admins see platform-wide
     is_adm = getattr(current_user, "is_admin", False)
@@ -174,6 +176,8 @@ def assessment_create():
     _require_teacher_or_admin()
     db = get_db()
     seed_default_academic_curriculum(db)
+    # 7-day retention policy: automatically clean up tests and attempts expired > 7 days
+    CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
@@ -208,8 +212,8 @@ def assessment_create():
                 if custom_sub:
                     subject_id = str(custom_sub.id)
 
-        # Schedule
-        exam_date = request.form.get("exam_date", datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+        # Schedule & Availability Window (Indian Standard Time UTC+5:30 -> UTC)
+        exam_date = request.form.get("exam_date", datetime.now(IST).strftime("%Y-%m-%d")).strip()
         start_time = request.form.get("start_time", "09:00").strip()
         end_time = request.form.get("end_time", "23:59").strip()
         max_attempts = int(request.form.get("max_attempts", 1))
@@ -233,15 +237,37 @@ def assessment_create():
         subject_name = subject.name if subject else "General Subject"
         subject_code = subject.code if subject else "GEN101"
 
-        # Parse Datetimes
+        # Parse Datetimes strictly using IST (UTC+5:30) so tests activate on time without delay
         try:
-            start_datetime = datetime.fromisoformat(f"{exam_date}T{start_time}:00").replace(tzinfo=timezone.utc)
-            end_datetime = datetime.fromisoformat(f"{exam_date}T{end_time}:00").replace(tzinfo=timezone.utc)
+            dt_start_naive = datetime.fromisoformat(f"{exam_date}T{start_time}:00")
+            start_datetime = dt_start_naive.replace(tzinfo=IST).astimezone(timezone.utc)
         except Exception:
             start_datetime = datetime.now(timezone.utc)
+
+        try:
+            dt_end_naive = datetime.fromisoformat(f"{exam_date}T{end_time}:00")
+            if dt_end_naive <= dt_start_naive:
+                dt_end_naive += timedelta(days=1)
+            end_datetime = dt_end_naive.replace(tzinfo=IST).astimezone(timezone.utc)
+        except Exception:
             end_datetime = start_datetime + timedelta(days=7)
 
-        # Selected questions from question bank
+        # Google Forms style custom question paper serialization
+        questions_json_raw = request.form.get("questions_json", "").strip()
+        questions_data = []
+        if questions_json_raw:
+            try:
+                questions_data = json.loads(questions_json_raw)
+            except Exception:
+                questions_data = []
+
+        # If teacher built custom questions, auto-calculate total marks from questions
+        if questions_data:
+            computed_q_marks = sum(float(q.get("marks", 1.0)) for q in questions_data)
+            if computed_q_marks > 0:
+                total_marks = computed_q_marks
+
+        # Selected questions from question bank (backward compatibility)
         selected_q_ids = request.form.getlist("question_ids")
 
         assessment = CollegeAssessment({
@@ -270,6 +296,7 @@ def assessment_create():
             "status": status,
             "result_published": False,
             "question_ids": selected_q_ids,
+            "questions_data": questions_data,
             "integrity_settings": {
                 "preset": preset,
                 "fullscreen_monitoring": fullscreen_monitoring,
@@ -296,6 +323,147 @@ def assessment_create():
         subjects=all_subjects,
         questions=available_questions,
         assessment=None
+    )
+
+
+@teacher_bp.route("/assessments/<aid>/edit", methods=["GET", "POST"])
+@login_required
+def assessment_edit(aid):
+    """
+    Allows teachers to edit an existing examination, its schedule, and its question paper.
+    """
+    _require_teacher_or_admin()
+    assessment = CollegeAssessment.get_by_id(aid)
+    if not assessment:
+        flash("Examination record not found.", "warning")
+        return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
+
+    is_adm = getattr(current_user, "is_admin", False)
+    if not is_adm and str(assessment.teacher_id) != str(current_user.id):
+        flash("Access Denied: You can only edit examinations you created.", "danger")
+        return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
+
+    db = get_db()
+    all_subjects = AcademicSubject.find_all({"is_active": True})
+
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        description = request.form.get("description", "").strip()
+        subject_id = request.form.get("subject_id", "").strip()
+        academic_year = request.form.get("academic_year", "1").strip()
+        try:
+            semester = int(request.form.get("semester", 1))
+        except (ValueError, TypeError):
+            semester = 1
+        department = request.form.get("department", "Computer Science & Engineering").strip()
+        class_section = request.form.get("class_section", "All Sections").strip()
+        assessment_type = request.form.get("assessment_type", "Unit Test").strip()
+        duration_minutes = int(request.form.get("duration_minutes", 45))
+        total_marks = float(request.form.get("total_marks", 30.0))
+        passing_marks = float(request.form.get("passing_marks", 12.0))
+
+        # Schedule & Availability Window (IST -> UTC)
+        exam_date = request.form.get("exam_date", datetime.now(IST).strftime("%Y-%m-%d")).strip()
+        start_time = request.form.get("start_time", "09:00").strip()
+        end_time = request.form.get("end_time", "23:59").strip()
+        max_attempts = int(request.form.get("max_attempts", 1))
+        status = request.form.get("status", assessment.status).strip()
+
+        try:
+            dt_start_naive = datetime.fromisoformat(f"{exam_date}T{start_time}:00")
+            start_datetime = dt_start_naive.replace(tzinfo=IST).astimezone(timezone.utc)
+        except Exception:
+            start_datetime = assessment.start_datetime or datetime.now(timezone.utc)
+
+        try:
+            dt_end_naive = datetime.fromisoformat(f"{exam_date}T{end_time}:00")
+            if dt_end_naive <= dt_start_naive:
+                dt_end_naive += timedelta(days=1)
+            end_datetime = dt_end_naive.replace(tzinfo=IST).astimezone(timezone.utc)
+        except Exception:
+            end_datetime = assessment.end_datetime or (start_datetime + timedelta(days=7))
+
+        # Google Forms style questions JSON
+        questions_json_raw = request.form.get("questions_json", "").strip()
+        if questions_json_raw:
+            try:
+                questions_data = json.loads(questions_json_raw)
+                assessment.questions_data = questions_data
+                computed_q_marks = sum(float(q.get("marks", 1.0)) for q in questions_data)
+                if computed_q_marks > 0:
+                    total_marks = computed_q_marks
+            except Exception:
+                pass
+
+        # Integrity Settings
+        preset = request.form.get("integrity_preset", "standard").strip()
+        assessment.integrity_settings = {
+            "preset": preset,
+            "fullscreen_monitoring": request.form.get("fullscreen_monitoring") == "on",
+            "tab_switch_monitoring": request.form.get("tab_switch_monitoring") == "on",
+            "copy_paste_monitoring": request.form.get("copy_paste_monitoring") == "on",
+            "context_menu_monitoring": request.form.get("context_menu_monitoring") == "on",
+            "keyboard_shortcut_monitoring": request.form.get("keyboard_shortcut_monitoring") == "on",
+            "camera_permission": request.form.get("camera_permission", "optional").strip(),
+            "max_warnings": int(request.form.get("max_warnings", 3)),
+            "auto_submit_on_limit": request.form.get("auto_submit_on_limit") == "on",
+            "randomize_questions": request.form.get("randomize_questions") == "on",
+            "randomize_options": request.form.get("randomize_options") == "on"
+        }
+
+        subject = AcademicSubject.get_by_id(subject_id)
+        if subject:
+            assessment.subject_id = str(subject.id)
+            assessment.subject_name = subject.name
+            assessment.subject_code = subject.code
+
+        if title:
+            assessment.title = title
+        assessment.description = description
+        assessment.academic_year = academic_year
+        assessment.semester = semester
+        assessment.department = department
+        assessment.class_section = class_section
+        assessment.assessment_type = assessment_type
+        assessment.duration_minutes = duration_minutes
+        assessment.total_marks = total_marks
+        assessment.passing_marks = passing_marks
+        assessment.exam_date = exam_date
+        assessment.start_time = start_time
+        assessment.end_time = end_time
+        assessment.start_datetime = start_datetime
+        assessment.end_datetime = end_datetime
+        assessment.max_attempts = max_attempts
+        assessment.status = status
+
+        assessment.save()
+        flash(f"✅ Examination '{assessment.title}' updated successfully!", "success")
+        return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
+
+    # Convert start_datetime and end_datetime to IST for easy display
+    if assessment.start_datetime:
+        s_dt = assessment.start_datetime if assessment.start_datetime.tzinfo else assessment.start_datetime.replace(tzinfo=timezone.utc)
+        s_ist = s_dt.astimezone(IST)
+        exam_date_val = s_ist.strftime("%Y-%m-%d")
+        start_time_val = s_ist.strftime("%H:%M")
+    else:
+        exam_date_val = assessment.exam_date or datetime.now(IST).strftime("%Y-%m-%d")
+        start_time_val = assessment.start_time or "09:00"
+
+    if assessment.end_datetime:
+        e_dt = assessment.end_datetime if assessment.end_datetime.tzinfo else assessment.end_datetime.replace(tzinfo=timezone.utc)
+        e_ist = e_dt.astimezone(IST)
+        end_time_val = e_ist.strftime("%H:%M")
+    else:
+        end_time_val = assessment.end_time or "23:59"
+
+    return render_template(
+        "teacher/assessment_form.html",
+        assessment=assessment,
+        subjects=all_subjects,
+        exam_date_val=exam_date_val,
+        start_time_val=start_time_val,
+        end_time_val=end_time_val
     )
 
 
@@ -779,8 +947,17 @@ def _evaluate_academic_attempt(attempt, assessment=None):
             else:
                 needs_manual = True
 
-        elif q.question_type in [AcademicQuestion.TYPE_SHORT_ANSWER, AcademicQuestion.TYPE_LONG_ANSWER]:
+        elif q.question_type in [AcademicQuestion.TYPE_SHORT_ANSWER, AcademicQuestion.TYPE_LONG_ANSWER, AcademicQuestion.TYPE_PARAGRAPH]:
             needs_manual = True
+            # Optional keyword matching assistance if teacher specified rubric keywords
+            kw = getattr(q, "grading_keywords", [])
+            if kw and str(user_ans).strip():
+                u_lower = str(user_ans).lower()
+                matched = sum(1 for k in kw if str(k).lower() in u_lower)
+                if matched > 0:
+                    awarded = round(q.marks * (matched / len(kw)), 2)
+                    total_score += awarded
+                    correct_count += 1
 
     final_score = max(0.0, round(total_score, 2))
     max_score = max(1.0, round(max_score, 2))
@@ -804,20 +981,22 @@ def _evaluate_academic_attempt(attempt, assessment=None):
     return attempt
 
 
-@teacher_bp.route("/exam/<assessment_slug>")
+@teacher_bp.route("/exam/<assessment_slug>", methods=["GET", "POST"])
 @login_required
 def student_take_assessment(assessment_slug):
     """
     Renders the modern, distraction-free examination room for an academic test.
     Applies configurable integrity policies (fullscreen, tab-switch, copy-paste).
+    Requires student verification (Name, Enrollment Number, Email) before commencing test.
     """
     assessment = CollegeAssessment.get_by_slug(assessment_slug)
     if not assessment or assessment.status == CollegeAssessment.STATUS_DRAFT:
         flash("The requested examination is not available.", "danger")
         return redirect(url_for("test_series.landing"))
 
-    # Active attempt check
+    # Check if student already has an active in-progress attempt
     active_attempt = CollegeAssessmentAttempt.get_active_attempt(current_user.id, assessment.id)
+
     if not active_attempt:
         # Check if already submitted and max attempts reached
         past_attempts = CollegeAssessmentAttempt.find_all({
@@ -831,17 +1010,50 @@ def student_take_assessment(assessment_slug):
             flash(f"You have already completed your permitted attempts ({assessment.max_attempts}) for this examination.", "info")
             return redirect(url_for("test_series.landing"))
 
-        # Create new attempt with server-side authoritative deadline
+        # If student hasn't confirmed identity details yet (GET request), show verification gate
+        if request.method == "GET":
+            default_enrollment = getattr(current_user, "roll_number", "") or getattr(current_user, "enrollment", "") or getattr(current_user, "college_id", "")
+            if not default_enrollment and current_user.college:
+                default_enrollment = current_user.college
+            return render_template(
+                "teacher/exam_verify.html",
+                assessment=assessment,
+                default_name=current_user.name,
+                default_email=current_user.email,
+                default_enrollment=default_enrollment,
+                default_semester=getattr(assessment, "semester", 1)
+            )
+
+        # POST request: Process identity verification and commence exam
+        student_name = request.form.get("student_name", "").strip() or current_user.name
+        enrollment_id = request.form.get("enrollment_no", "").strip() or request.form.get("enrollment", "").strip()
+        student_email = request.form.get("student_email", "").strip() or current_user.email
+        try:
+            sem_val = int(request.form.get("semester", getattr(assessment, "semester", 1)))
+        except (ValueError, TypeError):
+            sem_val = getattr(assessment, "semester", 1)
+
+        if not enrollment_id:
+            flash("Please enter your official College Enrollment / Roll Number to proceed.", "warning")
+            return render_template(
+                "teacher/exam_verify.html",
+                assessment=assessment,
+                default_name=student_name,
+                default_email=student_email,
+                default_enrollment="",
+                default_semester=sem_val
+            )
+
+        # Create new verified attempt with server-side authoritative deadline
         now = datetime.now(timezone.utc)
         deadline = now + timedelta(minutes=assessment.duration_minutes)
-        enrollment_id = getattr(current_user, "roll_number", getattr(current_user, "enrollment", getattr(current_user, "college", "") or f"ENR-{current_user.id:04d}"))
         active_attempt = CollegeAssessmentAttempt({
             "user_id": str(current_user.id),
-            "user_name": current_user.name,
-            "user_email": current_user.email,
+            "user_name": student_name,
+            "user_email": student_email,
             "roll_number": enrollment_id,
             "enrollment": enrollment_id,
-            "semester": getattr(assessment, "semester", 1),
+            "semester": sem_val,
             "assessment_id": str(assessment.id),
             "assessment_title": assessment.title,
             "subject_id": str(assessment.subject_id),
