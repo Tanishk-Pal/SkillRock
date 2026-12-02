@@ -4,6 +4,10 @@ import unittest
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch, MagicMock
 
+# Enforce mongomock isolation so storage cleaner tests NEVER touch production Atlas
+os.environ["MONGODB_URI"] = ""
+os.environ["TESTING"] = "1"
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -198,8 +202,12 @@ class TestQuizAndStorage(unittest.TestCase):
         admin_user.save()
         admin_id = str(admin_user.id)
 
-        # Run purge
-        purged_count = purge_inactive_users(days=7)
+        # Default call without allow_user_purge must preserve all users safely
+        self.assertEqual(purge_inactive_users(days=7), 0)
+        self.assertIsNotNone(User.get_by_id(inactive_id), "User must NOT be deleted without explicit allow_user_purge=True")
+
+        # Run explicit authorized purge
+        purged_count = purge_inactive_users(days=7, allow_user_purge=True)
         self.assertGreaterEqual(purged_count, 1)
 
         # Assertions

@@ -60,13 +60,46 @@
                 </div>
             </div>
 
-            <!-- YouTube Video URL -->
+            <!-- YouTube Video URL (Main / Fallback Lecture) -->
             <div class="admin-form-group">
-                <label class="admin-label">Curated YouTube URL *</label>
-                <input type="url" name="youtube_url" class="admin-input" placeholder="https://www.youtube.com/watch?v=... or playlist URL" value="{{ course.youtube_url if course else '' }}" required>
+                <label class="admin-label">Main / Fallback YouTube URL <span style="color: var(--admin-text-muted); font-weight: 400;">(optional if Topic Lessons added below)</span></label>
+                <input type="url" id="main_youtube_url" name="youtube_url" class="admin-input" placeholder="https://www.youtube.com/watch?v=... or playlist URL" value="{{ course.youtube_url if course else '' }}">
                 <small style="color: var(--admin-text-muted); font-size: 0.75rem; display: block; margin-top: 4px;">
-                    Supports standard video links, shorts, playlists, or youtu.be shortlinks. Embedded with youtube-nocookie.
+                    Supports standard video links, shorts, playlists, or youtu.be shortlinks. Used as Lesson 1 fallback if no multi-video lessons are added.
                 </small>
+            </div>
+
+            <!-- Free Intro / Preview Video URL -->
+            <div class="admin-form-group" style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 14px 16px;">
+                <label class="admin-label" style="color: #34D399; display: flex; align-items: center; gap: 6px;">
+                    <i data-lucide="play-circle" style="width: 16px; height: 16px;"></i>
+                    <span>Free Intro / Preview Video URL (Recommended for Paid Courses)</span>
+                </label>
+                <input type="url" name="intro_youtube_url" class="admin-input" placeholder="https://www.youtube.com/watch?v=... (Plays free before purchase)" value="{{ course.intro_youtube_url if course and course.intro_youtube_url else '' }}">
+                <small style="color: var(--admin-text-muted); font-size: 0.75rem; display: block; margin-top: 4px;">
+                    Students can watch this YouTube Intro video on the course page before paying to see your teaching style and syllabus.
+                </small>
+            </div>
+
+            <!-- Multi-Video Topic Curriculum Builder -->
+            <div style="background: rgba(99, 102, 241, 0.06); border: 1px solid rgba(99, 102, 241, 0.28); border-radius: 12px; padding: 18px 20px; margin-top: 14px; margin-bottom: 18px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label class="admin-label" style="margin: 0; font-size: 0.95rem; font-weight: 700; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+                            <i data-lucide="layers" style="width: 17px; height: 17px; color: #818CF8;"></i>
+                            <span>Topic-Wise Video Lessons (Multi-Video Curriculum)</span>
+                        </label>
+                        <small style="color: var(--admin-text-muted); font-size: 0.76rem; display: block; margin-top: 2px;">
+                            Add separate YouTube videos per topic (e.g., Variables, Strings, NumPy, Selenium) with custom titles &amp; timestamps.
+                        </small>
+                    </div>
+                    <button type="button" onclick="lessonsBuilder.addLesson()" class="admin-btn admin-btn-primary" style="font-size: 0.8rem; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="plus" style="width: 14px; height: 14px;"></i>
+                        <span>Add Video Lesson</span>
+                    </button>
+                </div>
+                <input type="hidden" name="lessons_json" id="lessons_json_input" value="">
+                <div id="lessonsBuilderList" style="display: flex; flex-direction: column; gap: 12px;"></div>
             </div>
 
             <!-- Thumbnail URL (Optional) -->
@@ -740,6 +773,88 @@ const quizBuilder = {
 
 window.quizBuilder = quizBuilder;
 
+const lessonsBuilder = {
+    lessons: {{ (course.lessons if course and course.lessons else []) | tojson }},
+    init() {
+        this.render();
+    },
+    addLesson() {
+        const lastTopic = this.lessons.length > 0 ? (this.lessons[this.lessons.length - 1].topic || 'Module 1') : 'Core Basics';
+        this.lessons.push({
+            id: 'les_' + Date.now() + '_' + (this.lessons.length + 1),
+            topic: lastTopic,
+            title: '',
+            youtube_url: '',
+            duration: '',
+            start_seconds: 0
+        });
+        this.render();
+    },
+    removeLesson(idx) {
+        this.lessons.splice(idx, 1);
+        this.render();
+    },
+    moveLesson(idx, dir) {
+        const target = idx + dir;
+        if (target < 0 || target >= this.lessons.length) return;
+        const tmp = this.lessons[idx];
+        this.lessons[idx] = this.lessons[target];
+        this.lessons[target] = tmp;
+        this.render();
+    },
+    syncJSON() {
+        const inp = document.getElementById('lessons_json_input');
+        if (inp) inp.value = JSON.stringify(this.lessons);
+    },
+    render() {
+        const container = document.getElementById('lessonsBuilderList');
+        if (!container) return;
+        if (!this.lessons.length) {
+            container.innerHTML = `<div style="padding: 14px; border: 1px dashed rgba(148,163,184,0.3); border-radius: 8px; text-align: center; color: var(--admin-text-muted); font-size: 0.82rem;">No extra topic lessons added yet. Click <strong>"+ Add Video Lesson"</strong> to build a multi-video topic curriculum.</div>`;
+            this.syncJSON();
+            return;
+        }
+        container.innerHTML = this.lessons.map((les, idx) => `
+            <div style="background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <span style="font-size: 0.78rem; font-weight: 800; color: #818CF8;">LESSON #${idx + 1}</span>
+                    <div style="display: flex; gap: 6px;">
+                        <button type="button" onclick="lessonsBuilder.moveLesson(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} style="background: rgba(255,255,255,0.08); border: none; color: #CBD5E1; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 0.75rem;">↑</button>
+                        <button type="button" onclick="lessonsBuilder.moveLesson(${idx}, 1)" ${idx === this.lessons.length - 1 ? 'disabled' : ''} style="background: rgba(255,255,255,0.08); border: none; color: #CBD5E1; border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 0.75rem;">↓</button>
+                        <button type="button" onclick="lessonsBuilder.removeLesson(${idx})" style="background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.3); color: #F87171; border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 0.75rem;">Remove</button>
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label class="admin-label" style="font-size: 0.75rem;">Topic / Section</label>
+                        <input type="text" class="admin-input" placeholder="e.g. Libraries (NumPy / Selenium)" value="${String(les.topic || '').replace(/"/g, '&quot;')}" oninput="lessonsBuilder.lessons[${idx}].topic = this.value; lessonsBuilder.syncJSON();">
+                    </div>
+                    <div>
+                        <label class="admin-label" style="font-size: 0.75rem;">Lesson Title *</label>
+                        <input type="text" class="admin-input" placeholder="e.g. Working with Strings & Slicing" value="${String(les.title || '').replace(/"/g, '&quot;')}" oninput="lessonsBuilder.lessons[${idx}].title = this.value; lessonsBuilder.syncJSON();">
+                    </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 2fr 0.8fr 0.7fr; gap: 10px;">
+                    <div>
+                        <label class="admin-label" style="font-size: 0.75rem;">YouTube URL *</label>
+                        <input type="url" class="admin-input" placeholder="https://www.youtube.com/watch?v=..." value="${String(les.youtube_url || '').replace(/"/g, '&quot;')}" oninput="lessonsBuilder.lessons[${idx}].youtube_url = this.value; lessonsBuilder.syncJSON();">
+                    </div>
+                    <div>
+                        <label class="admin-label" style="font-size: 0.75rem;">Duration / Label</label>
+                        <input type="text" class="admin-input" placeholder="e.g. 18:40" value="${String(les.duration || '').replace(/"/g, '&quot;')}" oninput="lessonsBuilder.lessons[${idx}].duration = this.value; lessonsBuilder.syncJSON();">
+                    </div>
+                    <div>
+                        <label class="admin-label" style="font-size: 0.75rem;">Start Sec</label>
+                        <input type="number" min="0" class="admin-input" placeholder="0" value="${parseInt(les.start_seconds || 0, 10)}" oninput="lessonsBuilder.lessons[${idx}].start_seconds = Math.max(0, parseInt(this.value || '0', 10)); lessonsBuilder.syncJSON();">
+                    </div>
+                </div>
+            </div>
+        `).join('');
+        this.syncJSON();
+    }
+};
+window.lessonsBuilder = lessonsBuilder;
+
 function initPricingToggle() {
     const pricingFree = document.getElementById('pricing_free');
     const pricingPaid = document.getElementById('pricing_paid');
@@ -765,6 +880,7 @@ function initPricingToggle() {
 document.addEventListener('DOMContentLoaded', () => {
     initPricingToggle();
     quizBuilder.init();
+    lessonsBuilder.init();
 });
 </script>
 {% endblock %}

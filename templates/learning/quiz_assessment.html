@@ -239,7 +239,7 @@ window.SUBMIT_URL = "{{ url_for('learning.quiz_submit', assignment_id=assignment
 window.TIME_LIMIT_SECONDS = {{ (sanitized_quiz.time_limit_minutes or 0) * 60 }};
 window.STORAGE_KEY = "skillrock_quiz_answers_{{ assignment.id }}";
 
-const quizRunner = {
+window.quizRunner = {
     currentIndex: 0,
     answers: {},
     startTime: Date.now(),
@@ -293,6 +293,9 @@ const quizRunner = {
 
         updateTimerDisplay();
         this.timerInterval = setInterval(updateTimerDisplay, 1000);
+        window.addEventListener('skillrock:before-navigate', () => {
+            if (this.timerInterval) { clearInterval(this.timerInterval); this.timerInterval = null; }
+        }, { once: true });
     },
 
     saveAnswers() {

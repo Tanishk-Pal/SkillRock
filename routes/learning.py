@@ -347,7 +347,27 @@ def courses_list():
             if current_user.is_authenticated and current_user.id:
                 peer_query["_id"] = {"$ne": _to_obj_id(current_user.id)}
 
-            all_candidates = User.find_all(peer_query) or []
+            # Bounded projected query instead of scanning every user in MongoDB
+            from models import get_db
+            peer_docs = list(
+                get_db().users.find(
+                    peer_query,
+                    {
+                        "name": 1,
+                        "branch": 1,
+                        "college": 1,
+                        "year": 1,
+                        "avatar_seed": 1,
+                        "google_picture": 1,
+                        "teaching_skills": 1,
+                        "learning_skills": 1,
+                        "created_at": 1,
+                    },
+                )
+                .sort("created_at", -1)
+                .limit(24)
+            )
+            all_candidates = [User(d) for d in peer_docs]
             if all_candidates:
                 import random
                 # Instant in-memory filter (0ms)
@@ -647,8 +667,20 @@ def save_course_progress():
     except (ValueError, TypeError):
         video_duration = 0
 
+    lesson_id = str(data.get("lesson_id", "") or "").strip()
+    effective_lessons = getattr(course, "effective_lessons", []) or []
+    is_multi_lesson = len(getattr(course, "lessons", []) or []) > 1
+
     now = datetime.now(timezone.utc)
-    stored_max = int(getattr(enrollment, "max_watch_seconds", 0) or 0)
+    lesson_progress = dict(getattr(enrollment, "lesson_progress", {}) or {})
+    if lesson_id:
+        existing_lp = dict(lesson_progress.get(lesson_id, {}) or {})
+        stored_max = int(existing_lp.get("max_watch_seconds", 0) or 0)
+        lp_completed = bool(existing_lp.get("completed", False))
+    else:
+        stored_max = int(getattr(enrollment, "max_watch_seconds", 0) or 0)
+        lp_completed = bool(getattr(enrollment, "video_completed", False))
+
     last_ping = getattr(enrollment, "last_progress_ping", None)
 
     if last_ping:
@@ -664,35 +696,61 @@ def save_course_progress():
     # A student watching naturally cannot advance faster than wall-clock time * max playback rate (1.5x) + network jitter allowance
     if last_ping and stored_max > 0:
         wall_elapsed = max(0.0, (now - last_ping).total_seconds())
-        # Max allowed advancement: wall_elapsed * 1.5 (playback speed cap) * 1.25 (drift/jitter allowance) + 5s buffer
         max_allowed_delta = (wall_elapsed * 1.5 * 1.25) + 5.0
     else:
-        # First progress ping: allow up to 30s initial progress
         max_allowed_delta = 30.0
 
-    if not getattr(enrollment, "video_completed", False):
-        if watch_seconds > stored_max + max_allowed_delta:
-            logger.warning(
-                f"Anti-skip clamp triggered for student {current_user.id} on course {course_id}: "
-                f"attempted {watch_seconds}s, stored {stored_max}s, allowed delta {max_allowed_delta:.1f}s"
-            )
-            # Clamp to legitimate maximum advancement
-            watch_seconds = stored_max + int(max_allowed_delta)
+    if not lp_completed and watch_seconds > stored_max + max_allowed_delta:
+        logger.warning(
+            f"Anti-skip clamp triggered for student {current_user.id} on course {course_id}: "
+            f"attempted {watch_seconds}s, stored {stored_max}s, allowed delta {max_allowed_delta:.1f}s"
+        )
+        watch_seconds = stored_max + int(max_allowed_delta)
 
-    if watch_seconds > 0:
-        enrollment.watch_seconds = watch_seconds
-        enrollment.max_watch_seconds = max(stored_max, watch_seconds)
+    if lesson_id:
+        existing_lp = dict(lesson_progress.get(lesson_id, {}) or {})
+        new_max = max(stored_max, max(0, watch_seconds))
+        dur = video_duration if video_duration > 0 else int(existing_lp.get("video_duration", 0) or 0)
+        l_pct = min(100, int(round((new_max / dur) * 100))) if dur > 0 else int(existing_lp.get("watch_percent", 0) or 0)
+        l_done = bool(existing_lp.get("completed", False) or l_pct >= 80)
+        lesson_progress[lesson_id] = {
+            "watch_seconds": max(0, watch_seconds),
+            "max_watch_seconds": new_max,
+            "video_duration": dur,
+            "watch_percent": l_pct,
+            "completed": l_done,
+        }
+        enrollment.lesson_progress = lesson_progress
+        enrollment.last_lesson_id = lesson_id
 
-    if video_duration > 0:
-        enrollment.video_duration = video_duration
+    if is_multi_lesson and effective_lessons:
+        total_pct = 0
+        for les in effective_lessons:
+            lid = str(les.get("id", ""))
+            total_pct += min(100, int((lesson_progress.get(lid, {}) or {}).get("watch_percent", 0) or 0))
+        overall_pct = min(100, int(round(total_pct / len(effective_lessons))))
+        enrollment.watch_seconds = max(0, watch_seconds)
+        enrollment.max_watch_seconds = max(int(getattr(enrollment, "max_watch_seconds", 0) or 0), max(0, watch_seconds))
+        if video_duration > 0:
+            enrollment.video_duration = video_duration
+        enrollment.watch_percent = overall_pct
+        if overall_pct >= 80:
+            enrollment.video_completed = True
+    else:
+        if watch_seconds > 0:
+            enrollment.watch_seconds = watch_seconds
+            enrollment.max_watch_seconds = max(int(getattr(enrollment, "max_watch_seconds", 0) or 0), watch_seconds)
+
+        if video_duration > 0:
+            enrollment.video_duration = video_duration
+
+        if enrollment.video_duration > 0:
+            pct = min(100, int(round((enrollment.max_watch_seconds / enrollment.video_duration) * 100)))
+            enrollment.watch_percent = pct
+            if pct >= 80:
+                enrollment.video_completed = True
 
     enrollment.last_progress_ping = now
-
-    if enrollment.video_duration > 0:
-        pct = min(100, int(round((enrollment.max_watch_seconds / enrollment.video_duration) * 100)))
-        enrollment.watch_percent = pct
-        if pct >= 80:
-            enrollment.video_completed = True
 
     if enrollment.status == "enrolled":
         enrollment.status = "in_progress"
@@ -706,6 +764,8 @@ def save_course_progress():
         "video_duration": enrollment.video_duration,
         "watch_percent": enrollment.watch_percent,
         "video_completed": enrollment.video_completed,
+        "lesson_progress": enrollment.lesson_progress,
+        "last_lesson_id": enrollment.last_lesson_id,
         "formatted_resume_time": enrollment.formatted_resume_time
     })
 
@@ -727,15 +787,42 @@ def my_learning():
         submissions = Submission.find_by_user(current_user.id) or []
         certificates = Certificate.find_by_user(current_user.id) or []
 
-        # Attach courses and assignments to enrollments
+        # Batch lookups in memory to eliminate N+1 MongoDB queries across enrollments & submissions
+        certs_by_course = {str(getattr(c, "course_id", "")): c for c in certificates}
+        subs_by_asg = {}
+        for sub in submissions:
+            asg_key = str(getattr(sub, "assignment_id", ""))
+            if asg_key and asg_key not in subs_by_asg:
+                subs_by_asg[asg_key] = sub
+            sub.certificate = certs_by_course.get(str(getattr(sub, "course_id", "")))
+
+        courses_map = {str(c.id): c for c in (Course.get_published_courses() or [])}
+        missing_course_ids = [
+            str(getattr(enr, "course_id", ""))
+            for enr in enrollments
+            if getattr(enr, "course_id", None) and str(enr.course_id) not in courses_map
+        ]
+        if missing_course_ids:
+            from models import get_db
+            missing_oids = [_to_obj_id(cid) for cid in missing_course_ids if _to_obj_id(cid) is not None]
+            if missing_oids:
+                for doc in get_db().courses.find({"_id": {"$in": missing_oids}}):
+                    c_obj = Course(doc)
+                    courses_map[str(c_obj.id)] = c_obj
+            extra_asgs = Assignment.get_by_courses(missing_course_ids)
+            for cid, asg_obj in extra_asgs.items():
+                if cid in courses_map:
+                    courses_map[cid]._cached_assignment = asg_obj
+
+        # Attach courses and assignments to enrollments without per-item round-trips
         enrolled_items = []
         for enr in enrollments:
             try:
-                crs = getattr(enr, "course", None)
+                crs = courses_map.get(str(getattr(enr, "course_id", "")))
                 if crs:
                     asg = getattr(crs, "assignment", None)
-                    sub = Submission.get_latest(current_user.id, asg.id) if asg else None
-                    cert = Certificate.get_by_user_course(current_user.id, crs.id)
+                    sub = subs_by_asg.get(str(asg.id)) if asg else None
+                    cert = certs_by_course.get(str(crs.id))
                     enrolled_items.append({
                         "enrollment": enr,
                         "course": crs,
@@ -745,13 +832,6 @@ def my_learning():
                     })
             except Exception as e_item:
                 logger.warning(f"Error parsing enrollment item: {e_item}")
-
-        # Attach certificate to submissions for safe template display
-        for sub in submissions:
-            try:
-                sub.certificate = Certificate.get_by_user_course(current_user.id, getattr(sub, "course_id", None))
-            except Exception:
-                sub.certificate = None
 
         # Summary metrics
         total_enrolled = len(enrolled_items)

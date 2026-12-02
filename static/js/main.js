@@ -93,39 +93,30 @@
 })();
 
 document.addEventListener("DOMContentLoaded", () => {
-    // 1. Modal Triggers
-    const modalOverlays = document.querySelectorAll(".modal-overlay");
-    const closeButtons = document.querySelectorAll(".modal-close, [data-modal-close]");
+    // 1. Modal & Overlay Dismissal (Delegated so dynamic Pjax content works without re-binding)
+    document.addEventListener("click", (e) => {
+        const closeBtn = e.target.closest(".modal-close, [data-modal-close]");
+        if (closeBtn) {
+            document.querySelectorAll(".modal-overlay").forEach(m => m.classList.remove("active"));
+            return;
+        }
+        if (e.target.classList && e.target.classList.contains("modal-overlay")) {
+            e.target.classList.remove("active");
+            return;
+        }
 
-    closeButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            modalOverlays.forEach(m => m.classList.remove("active"));
-        });
-    });
-
-    modalOverlays.forEach(overlay => {
-        overlay.addEventListener("click", (e) => {
-            if (e.target === overlay) {
-                overlay.classList.remove("active");
-            }
-        });
-    });
-
-    // 2. Open Request Swap Modal with dynamic pre-fill
-    const requestButtons = document.querySelectorAll(".btn-request-swap");
-    const swapModal = document.getElementById("requestSwapModal");
-
-    requestButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const receiverId = btn.getAttribute("data-user-id");
-            const receiverName = btn.getAttribute("data-user-name");
-            const partnerTeaches = JSON.parse(btn.getAttribute("data-teaches") || "[]");
+        // 2. Open Request Swap Modal with dynamic pre-fill
+        const swapBtn = e.target.closest(".btn-request-swap");
+        if (swapBtn) {
+            const swapModal = document.getElementById("requestSwapModal");
+            const receiverId = swapBtn.getAttribute("data-user-id");
+            const receiverName = swapBtn.getAttribute("data-user-name");
+            const partnerTeaches = JSON.parse(swapBtn.getAttribute("data-teaches") || "[]");
 
             if (swapModal) {
                 document.getElementById("modalReceiverId").value = receiverId;
                 document.getElementById("modalReceiverName").textContent = receiverName;
 
-                // Populate what the partner teaches (which current user wants to learn)
                 const learnSelect = document.getElementById("modalLearnSkill");
                 if (learnSelect) {
                     learnSelect.innerHTML = '<option value="">-- Choose what to learn --</option>';
@@ -139,27 +130,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 swapModal.classList.add("active");
             }
-        });
-    });
+            return;
+        }
 
-    // 3. Open Schedule Session Modal
-    const scheduleButtons = document.querySelectorAll(".btn-schedule-session");
-    const sessionModal = document.getElementById("scheduleSessionModal");
-
-    scheduleButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const connectionId = btn.getAttribute("data-connection-id");
-            const partnerId = btn.getAttribute("data-partner-id");
-            const partnerName = btn.getAttribute("data-partner-name");
-            const partnerTeaches = JSON.parse(btn.getAttribute("data-partner-teaches") || "[]");
-            const myTeaches = JSON.parse(btn.getAttribute("data-my-teaches") || "[]");
+        // 3. Open Schedule Session Modal
+        const scheduleBtn = e.target.closest(".btn-schedule-session");
+        if (scheduleBtn) {
+            const sessionModal = document.getElementById("scheduleSessionModal");
+            const connectionId = scheduleBtn.getAttribute("data-connection-id");
+            const partnerId = scheduleBtn.getAttribute("data-partner-id");
+            const partnerName = scheduleBtn.getAttribute("data-partner-name");
+            const partnerTeaches = JSON.parse(scheduleBtn.getAttribute("data-partner-teaches") || "[]");
+            const myTeaches = JSON.parse(scheduleBtn.getAttribute("data-my-teaches") || "[]");
 
             if (sessionModal) {
                 document.getElementById("sessionConnectionId").value = connectionId;
                 document.getElementById("sessionPartnerId").value = partnerId;
                 document.getElementById("sessionPartnerName").textContent = partnerName;
 
-                // Populate skill choices
                 const skillSelect = document.getElementById("sessionSkillSelect");
                 const roleSelect = document.getElementById("sessionRoleSelect");
 
@@ -180,7 +168,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     updateSkillDropdown();
                 }
 
-                // Default date to tomorrow
                 const tomorrow = new Date();
                 tomorrow.setDate(tomorrow.getDate() + 1);
                 const dateInput = document.getElementById("sessionDateInput");
@@ -190,18 +177,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 sessionModal.classList.add("active");
             }
-        });
-    });
+            return;
+        }
 
-    // 4. Open Rating Modal
-    const rateButtons = document.querySelectorAll(".btn-open-rate-modal");
-    const rateModal = document.getElementById("rateSessionModal");
-
-    rateButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const sessionId = btn.getAttribute("data-session-id");
-            const partnerName = btn.getAttribute("data-partner-name");
-            const skillName = btn.getAttribute("data-skill-name");
+        // 4. Open Rating Modal
+        const rateBtn = e.target.closest(".btn-open-rate-modal");
+        if (rateBtn) {
+            const rateModal = document.getElementById("rateSessionModal");
+            const sessionId = rateBtn.getAttribute("data-session-id");
+            const partnerName = rateBtn.getAttribute("data-partner-name");
+            const skillName = rateBtn.getAttribute("data-skill-name");
 
             if (rateModal) {
                 const form = document.getElementById("rateSessionForm");
@@ -210,55 +195,33 @@ document.addEventListener("DOMContentLoaded", () => {
                 document.getElementById("rateSkillName").textContent = skillName;
                 rateModal.classList.add("active");
             }
-        });
-    });
+            return;
+        }
 
-    // 5. Star Rating Selector in Rating Modal
-    const starInputs = document.querySelectorAll(".star-input-group input[type='radio']");
-    const starLabels = document.querySelectorAll(".star-input-group label");
-
-    starInputs.forEach(input => {
-        input.addEventListener("change", (e) => {
-            const val = parseInt(e.target.value);
-            starLabels.forEach((label, idx) => {
-                if (idx < val) {
-                    label.style.color = "#f59e0b";
-                } else {
-                    label.style.color = "#475569";
-                }
-            });
-        });
-    });
-
-    // 6. Flash Alert Dismissal
-    const alertDismissButtons = document.querySelectorAll(".alert-dismiss");
-    alertDismissButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const alert = btn.closest(".alert");
+        // 6. Flash Alert Dismissal
+        const alertBtn = e.target.closest(".alert-dismiss");
+        if (alertBtn) {
+            const alert = alertBtn.closest(".alert");
             if (alert) {
                 alert.style.opacity = "0";
                 setTimeout(() => alert.remove(), 200);
             }
-        });
-    });
+            return;
+        }
 
-    // 7. Mobile Menu Toggle
-    const mobileMenuBtn = document.getElementById("mobileMenuBtn");
-    const navLinks = document.getElementById("navLinks");
-    if (mobileMenuBtn && navLinks) {
-        mobileMenuBtn.addEventListener("click", () => {
-            navLinks.classList.toggle("mobile-open");
-        });
-    }
+        // 7. Mobile Menu Toggle
+        if (e.target.closest("#mobileMenuBtn")) {
+            const navLinks = document.getElementById("navLinks");
+            if (navLinks) navLinks.classList.toggle("mobile-open");
+            return;
+        }
 
-    // 8. Open Set Meeting Link Modal
-    const setLinkButtons = document.querySelectorAll(".btn-open-link-modal");
-    const setLinkModal = document.getElementById("setLinkModal");
-
-    setLinkButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const sessionId = btn.getAttribute("data-session-id");
-            const currentLink = btn.getAttribute("data-current-link") || "";
+        // 8. Open Set Meeting Link Modal
+        const setLinkBtn = e.target.closest(".btn-open-link-modal");
+        if (setLinkBtn) {
+            const setLinkModal = document.getElementById("setLinkModal");
+            const sessionId = setLinkBtn.getAttribute("data-session-id");
+            const currentLink = setLinkBtn.getAttribute("data-current-link") || "";
             if (setLinkModal) {
                 const form = document.getElementById("setLinkForm");
                 const input = document.getElementById("modalLinkInput");
@@ -266,6 +229,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (input) input.value = currentLink;
                 setLinkModal.classList.add("active");
             }
-        });
+        }
+    });
+
+    // 5. Star Rating Selector in Rating Modal (Delegated)
+    document.addEventListener("change", (e) => {
+        if (e.target && e.target.matches(".star-input-group input[type='radio']")) {
+            const val = parseInt(e.target.value);
+            document.querySelectorAll(".star-input-group label").forEach((label, idx) => {
+                label.style.color = idx < val ? "#f59e0b" : "#475569";
+            });
+        }
     });
 });

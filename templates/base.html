@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% if not is_pjax_request %}<!DOCTYPE html>
 
 <html lang="en">
 
@@ -480,7 +480,7 @@
 
     
 
-    {% block head %}{% endblock %}
+    <!-- SKILLROCK_PAGE_HEAD_START -->{% block head %}{% endblock %}<!-- SKILLROCK_PAGE_HEAD_END -->
 
 </head>
 
@@ -1806,6 +1806,12 @@
 
 
 
+            {% else %}
+            <div id="skillrockPjaxPayload">
+                <title>{{ self.title() }}</title>
+                <div id="pjaxHeadNodes">{{ self.head() }}</div>
+            {% endif %}
+
             <!-- Live Page Content Wrapper -->
 
             <div id="livePageContent" class="live-content-wrapper">
@@ -1863,6 +1869,8 @@
                 {% block content %}{% endblock %}
 
             </div>
+
+            {% if not is_pjax_request %}
 
         </div>
 
@@ -2316,18 +2324,8 @@
                 if (!href || href.startsWith("#") || href.startsWith("javascript:") || href.startsWith("mailto:") || href.startsWith("tel:")) return;
                 if (link.origin && link.origin !== window.location.origin) return;
 
-                // 1. Speculative Prefetching on Touch: start DNS & HTTP connection before finger lifts!
-                if (!link.dataset.prefetched && href) {
-                    link.dataset.prefetched = "1";
-                    try {
-                        var pre = document.createElement("link");
-                        pre.rel = "prefetch";
-                        pre.href = href;
-                        document.head.appendChild(pre);
-                    } catch(e) {}
-                }
-
-                // 2. Instant Tactile Tab Feedback on Mobile Bottom Nav & Sidebar Nav
+                // 1. Instant Tactile Tab Feedback on Mobile Bottom Nav & Sidebar Nav
+                //    (Prefetching is handled centrally by SkillRockRouter with eligibility filtering & deduplication)
                 if (link.classList.contains("pw-nav-item")) {
                     document.querySelectorAll(".pw-nav-item").forEach(function(item) {
                         item.classList.remove("active");
@@ -2344,27 +2342,9 @@
                     setTimeout(function() { link.style.transform = ""; }, 140);
                 }
 
-                // 3. Start non-blocking top progress bar (never captures/blocks pointer events)
+                // 2. Start non-blocking top progress bar (never captures/blocks pointer events)
                 startProgress();
             }
-
-            // Speculative prefetch on desktop mouse hover (instant pre-warm)
-            document.addEventListener("mouseover", function(e) {
-                var link = e.target.closest("a");
-                if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
-                var href = link.getAttribute("href");
-                if (!href || href.startsWith("#") || href.startsWith("javascript:") || href.startsWith("mailto:") || href.startsWith("tel:")) return;
-                if (link.origin && link.origin !== window.location.origin) return;
-                if (!link.dataset.prefetched && href) {
-                    link.dataset.prefetched = "1";
-                    try {
-                        var pre = document.createElement("link");
-                        pre.rel = "prefetch";
-                        pre.href = href;
-                        document.head.appendChild(pre);
-                    } catch(err) {}
-                }
-            }, { passive: true });
 
             // High-priority pointerdown / touchstart for 0ms mobile responsiveness
             document.addEventListener("pointerdown", function(e) {
@@ -3050,9 +3030,13 @@
     <!-- Ski: Grok-Inspired AI Study Partner & Motivation Mascot Floating Widget -->
     {% include "includes/ski_floating_widget.html" %}
 
-    {% block scripts %}{% endblock %}
+    <div id="pageScriptsContainer">{% block scripts %}{% endblock %}</div>
 
 </body>
 
 </html>
+{% else %}
+    <div id="pjaxScriptNodes">{{ self.scripts() }}</div>
+</div>
+{% endif %}
 

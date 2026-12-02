@@ -835,6 +835,18 @@ def course_new():
         duration = request.form.get("estimated_duration", "10 Hours").strip()
         instructor = request.form.get("instructor", "").strip()
         youtube_url = request.form.get("youtube_url", "").strip()
+        intro_youtube_url = request.form.get("intro_youtube_url", "").strip()
+        lessons_json_raw = request.form.get("lessons_json", "").strip()
+        lessons_list = []
+        if lessons_json_raw:
+            try:
+                parsed_lessons = json.loads(lessons_json_raw)
+                if isinstance(parsed_lessons, list):
+                    lessons_list = Course._normalize_lessons(parsed_lessons)
+            except Exception as e_les:
+                logger.warning(f"Error parsing lessons_json in course_new: {e_les}")
+        if not youtube_url and lessons_list:
+            youtube_url = lessons_list[0].get("youtube_url", "")
         thumbnail_url = request.form.get("thumbnail_url", "").strip()
         description = request.form.get("description", "").strip()
         raw_objectives = request.form.get("learning_objectives", "").strip()
@@ -878,6 +890,8 @@ def course_new():
             "estimated_duration": duration,
             "instructor": instructor or "Curated Instructor",
             "youtube_url": youtube_url,
+            "intro_youtube_url": intro_youtube_url,
+            "lessons": lessons_list,
             "thumbnail_url": thumbnail_url,
             "description": description,
             "learning_objectives": objectives,
@@ -945,6 +959,17 @@ def course_edit(course_id):
         course.estimated_duration = request.form.get("estimated_duration", "10 Hours").strip()
         course.instructor = request.form.get("instructor", "").strip()
         course.youtube_url = request.form.get("youtube_url", "").strip()
+        course.intro_youtube_url = request.form.get("intro_youtube_url", "").strip()
+        if "lessons_json" in request.form:
+            lessons_json_raw = request.form.get("lessons_json", "").strip()
+            try:
+                parsed_lessons = json.loads(lessons_json_raw) if lessons_json_raw else []
+                if isinstance(parsed_lessons, list):
+                    course.lessons = Course._normalize_lessons(parsed_lessons)
+            except Exception as e_les:
+                logger.warning(f"Error parsing lessons_json in course_edit: {e_les}")
+        if not course.youtube_url and course.lessons:
+            course.youtube_url = course.lessons[0].get("youtube_url", "")
         course.thumbnail_url = request.form.get("thumbnail_url", "").strip()
         course.description = request.form.get("description", "").strip()
         raw_objectives = request.form.get("learning_objectives", "").strip()
@@ -1252,19 +1277,20 @@ def submission_review(submission_id):
 
 @admin_bp.route("/maintenance/storage-clean", methods=["POST"])
 def storage_clean():
-    """Runs on-demand storage optimization: purges 120-day inactive users and orphaned records."""
+    """Runs on-demand storage optimization; user account purging requires explicit confirmation."""
     from services.storage_cleaner import run_storage_optimization
     try:
         days = int(request.form.get("days", 120))
     except (ValueError, TypeError):
         days = 120
-    stats = run_storage_optimization(days=days)
+    confirm_user_purge = request.form.get("confirm_user_purge", "").strip() == "PURGE"
+    stats = run_storage_optimization(days=days, allow_user_purge=confirm_user_purge)
     flash(
-        f"🧹 Storage Optimization Complete! Purged {stats['purged_inactive_users']} inactive users (inactive >= {days} days) "
-        f"and {stats['purged_orphaned_records']} orphaned records across all collections.",
+        f"🧹 Storage Optimization Complete! Purged {stats.get('purged_users', 0)} inactive users (inactive >= {days} days) "
+        f"and {stats.get('orphaned_records', 0)} orphaned records across all collections.",
         "success"
     )
-    return redirect(url_for("admin.dashboard"))
+    return redirect(url_for("admin.admin_dashboard"))
 
 
 

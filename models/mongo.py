@@ -344,12 +344,17 @@ class Badge:
         self.icon = self._data.get("icon", "award")
         self.color = self._data.get("color", "#2563EB")
 
+    _badges_cache = None
+    _badges_cache_time = 0
+
     @classmethod
     def get_by_slug(cls, slug):
-        db = get_db()
-        doc = db[cls.collection_name].find_one({"slug": slug})
-        if doc:
-            return cls(doc)
+        if not slug:
+            return None
+        all_badges = cls.get_all()
+        for b in all_badges:
+            if b.slug == slug:
+                return b
         for b in cls.STANDARD_BADGES:
             if b["slug"] == slug:
                 return cls(b)
@@ -357,6 +362,11 @@ class Badge:
 
     @classmethod
     def get_all(cls):
+        import time
+        now = time.time()
+        if cls._badges_cache is not None and (now - cls._badges_cache_time < 60):
+            return cls._badges_cache
+
         db = get_db()
         docs = list(db[cls.collection_name].find())
         if not docs:
@@ -367,7 +377,10 @@ class Badge:
                 except Exception:
                     pass
             docs = list(db[cls.collection_name].find())
-        return [cls(d) for d in docs] if docs else [cls(b) for b in cls.STANDARD_BADGES]
+        result = [cls(d) for d in docs] if docs else [cls(b) for b in cls.STANDARD_BADGES]
+        cls._badges_cache = result
+        cls._badges_cache_time = now
+        return result
 
 
 # ==============================================================================
@@ -1542,6 +1555,46 @@ class Notification:
             "created_at": self.created_at.isoformat() if isinstance(self.created_at, datetime) else str(self.created_at)
         }
 
+    @classmethod
+    def serialize_batch(cls, notifications):
+        """Serializes a list of notifications using a single batched user lookup for sender metadata."""
+        if not notifications:
+            return []
+        sender_ids = {str(n.sender_id) for n in notifications if getattr(n, "sender_id", None)}
+        sender_map = {}
+        if sender_ids:
+            obj_ids = [_to_obj_id(sid) for sid in sender_ids]
+            db = get_db()
+            user_docs = db.users.find(
+                {"_id": {"$in": [oid for oid in obj_ids if oid is not None]}},
+                {"name": 1, "avatar_seed": 1, "google_picture": 1}
+            )
+            for udoc in user_docs:
+                uobj = User(udoc)
+                sender_map[str(udoc["_id"])] = (uobj.name, uobj.avatar_url)
+
+        serialized = []
+        for n in notifications:
+            s_name, s_avatar = sender_map.get(
+                str(n.sender_id),
+                ("Campus Student", "/static/img/default-avatar.svg")
+            )
+            serialized.append({
+                "id": n.id,
+                "recipient_id": n.recipient_id,
+                "sender_id": n.sender_id,
+                "sender_name": s_name,
+                "sender_avatar": s_avatar,
+                "type": n.type,
+                "title": n.title,
+                "message": n.message,
+                "link": n.link,
+                "is_read": n.is_read,
+                "time_ago": n.time_ago(),
+                "created_at": n.created_at.isoformat() if isinstance(n.created_at, datetime) else str(n.created_at)
+            })
+        return serialized
+
     def save(self):
         db = get_db()
         self._data["recipient_id"] = str(self.recipient_id)
@@ -1681,7 +1734,10 @@ class Course:
         self.estimated_duration = self._data.get("estimated_duration", "10 Hours")
         self.instructor = self._data.get("instructor", "Curated Instructor")
         self.youtube_url = self._data.get("youtube_url", "")
-        self.youtube_video_id = self._data.get("youtube_video_id", "") or extract_youtube_id(self.youtube_url)
+        self.youtube_video_id = extract_youtube_id(self.youtube_url) or self._data.get("youtube_video_id", "")
+        self.intro_youtube_url = self._data.get("intro_youtube_url", "")
+        self.intro_youtube_id = extract_youtube_id(self.intro_youtube_url) if self.intro_youtube_url else self._data.get("intro_youtube_id", "")
+        self.lessons = self._normalize_lessons(self._data.get("lessons", []))
         self.is_published = bool(self._data.get("is_published", True))
         self.is_paid = bool(self._data.get("is_paid", False))
         try:
@@ -1694,6 +1750,63 @@ class Course:
             self.price = 0.0
         self.created_at = self._data.get("created_at") or datetime.now(timezone.utc)
         self.updated_at = self._data.get("updated_at") or datetime.now(timezone.utc)
+
+    @staticmethod
+    def _normalize_lessons(raw_lessons):
+        """Normalizes a list of topic-grouped video lessons while keeping legacy fields optional."""
+        if not isinstance(raw_lessons, list):
+            return []
+        normalized = []
+        for idx, item in enumerate(raw_lessons):
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title", "")).strip()
+            yt_url = str(item.get("youtube_url", "")).strip()
+            yt_id = extract_youtube_id(yt_url) if yt_url else str(item.get("youtube_video_id", "")).strip()
+            if not title and not yt_id:
+                continue
+            try:
+                start_secs = max(0, int(float(item.get("start_seconds", 0) or 0)))
+            except (ValueError, TypeError):
+                start_secs = 0
+            lesson_id = str(item.get("id", "")).strip() or f"les_{idx + 1}"
+            normalized.append({
+                "id": lesson_id,
+                "topic": str(item.get("topic", "")).strip() or "Core Lessons",
+                "title": title or f"Lesson {idx + 1}",
+                "youtube_url": yt_url,
+                "youtube_video_id": yt_id,
+                "duration": str(item.get("duration", "")).strip() or "",
+                "start_seconds": start_secs,
+                "order": idx + 1,
+            })
+        return normalized
+
+    @property
+    def effective_lessons(self):
+        """Returns configured multi-video lessons or synthesizes 1 default lesson from youtube_url."""
+        if self.lessons:
+            return self.lessons
+        yt_id = self.youtube_video_id or extract_youtube_id(self.youtube_url)
+        if not yt_id and not self.youtube_url:
+            return []
+        return [{
+            "id": "main",
+            "topic": self.category or "Course Content",
+            "title": self.title or "Full Course Lecture",
+            "youtube_url": self.youtube_url,
+            "youtube_video_id": yt_id,
+            "duration": self.estimated_duration or "",
+            "start_seconds": 0,
+            "order": 1,
+        }]
+
+    @property
+    def intro_embed_url(self):
+        yt_id = self.intro_youtube_id or extract_youtube_id(self.intro_youtube_url)
+        if not yt_id or yt_id.startswith("playlist:"):
+            return ""
+        return f"https://www.youtube.com/embed/{yt_id}?rel=0&modestbranding=1&playsinline=1"
 
     @property
     def embed_url(self):
@@ -1814,8 +1927,16 @@ class Course:
         db = get_db()
         if not self.slug:
             self.slug = slugify(self.title)
-        if not self.youtube_video_id and self.youtube_url:
-            self.youtube_video_id = extract_youtube_id(self.youtube_url)
+        if self.youtube_url:
+            extracted_main = extract_youtube_id(self.youtube_url)
+            if extracted_main:
+                self.youtube_video_id = extracted_main
+        self.intro_youtube_url = getattr(self, "intro_youtube_url", "") or ""
+        self.intro_youtube_id = extract_youtube_id(self.intro_youtube_url) if self.intro_youtube_url else ""
+        self.lessons = self._normalize_lessons(getattr(self, "lessons", []))
+        if not self.youtube_url and self.lessons and self.lessons[0].get("youtube_url"):
+            self.youtube_url = self.lessons[0]["youtube_url"]
+            self.youtube_video_id = self.lessons[0]["youtube_video_id"]
 
         self._data["title"] = self.title
         self._data["certificate_title"] = getattr(self, "certificate_title", "")
@@ -1830,6 +1951,9 @@ class Course:
         self._data["instructor"] = self.instructor
         self._data["youtube_url"] = self.youtube_url
         self._data["youtube_video_id"] = self.youtube_video_id
+        self._data["intro_youtube_url"] = self.intro_youtube_url
+        self._data["intro_youtube_id"] = self.intro_youtube_id
+        self._data["lessons"] = self.lessons
         self._data["is_published"] = bool(self.is_published)
         self._data["is_paid"] = bool(self.is_paid)
         self._data["price"] = float(self.price) if self.is_paid else 0.0
@@ -2209,6 +2333,8 @@ class Enrollment:
         self.video_duration = int(self._data.get("video_duration", 0))
         self.watch_percent = int(self._data.get("watch_percent", 0))
         self.video_completed = bool(self._data.get("video_completed", False) or self.watch_percent >= 80)
+        self.lesson_progress = dict(self._data.get("lesson_progress", {}) or {})
+        self.last_lesson_id = str(self._data.get("last_lesson_id", "") or "")
         self.last_progress_ping = self._data.get("last_progress_ping")
         self.created_at = self._data.get("created_at") or datetime.now(timezone.utc)
         self.updated_at = self._data.get("updated_at") or datetime.now(timezone.utc)
@@ -2273,6 +2399,8 @@ class Enrollment:
         self._data["video_duration"] = int(self.video_duration)
         self._data["watch_percent"] = int(self.watch_percent)
         self._data["video_completed"] = bool(self.video_completed or self.watch_percent >= 80)
+        self._data["lesson_progress"] = dict(getattr(self, "lesson_progress", {}) or {})
+        self._data["last_lesson_id"] = str(getattr(self, "last_lesson_id", "") or "")
         if getattr(self, "last_progress_ping", None):
             self._data["last_progress_ping"] = self.last_progress_ping
         self._data["updated_at"] = datetime.now(timezone.utc)
@@ -3119,6 +3247,11 @@ class _DummyDB:
     def create_all(self):
         get_db()
     def drop_all(self):
+        # Protect real MongoDB deployments from accidental collection drops
+        if _mongo_client is not None and type(_mongo_client).__module__.startswith("pymongo"):
+            if os.getenv("ALLOW_DESTRUCTIVE_DROP") != "1":
+                logger.error("[SECURITY GUARD] Refusing to drop real MongoDB collections without ALLOW_DESTRUCTIVE_DROP=1.")
+                return
         db = get_db()
         for col in ["users", "skills", "swap_requests", "connections", "sessions", "ratings", "badges", "courses", "assignments", "enrollments", "submissions", "reviews", "certificates"]:
             try:

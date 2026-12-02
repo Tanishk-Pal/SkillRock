@@ -17,9 +17,9 @@
     const MAX_CACHE_ENTRIES = 35;
     const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
-    // Active in-flight fetch controller
+    // Active in-flight fetch controller and prefetch deduplication set
     let currentAbortController = null;
-    let isNavigating = false;
+    const inFlightPrefetches = new Set();
 
     // Top Progress Bar Engine
     const ProgressBar = {
@@ -395,7 +395,7 @@
             // Intercept internal link clicks with high priority
             document.addEventListener('click', (e) => this.handleClick(e));
 
-            // Speculative hover prefetch on desktop mouseover (debounced 65ms)
+            // Centralized hover prefetch on desktop mouseover (debounced 120ms to ignore cursor sweeps)
             let hoverTimer = null;
             document.addEventListener('mouseover', (e) => {
                 const link = e.target.closest('a');
@@ -403,7 +403,7 @@
                 clearTimeout(hoverTimer);
                 hoverTimer = setTimeout(() => {
                     this.prefetchLink(link);
-                }, 65);
+                }, 120);
             }, { passive: true });
 
             // High-priority touchstart / pointerdown prefetch for mobile (starts download 120-200ms before touch release!)
@@ -416,6 +416,7 @@
             window.addEventListener('popstate', (e) => this.handlePopState(e));
 
             // Cache the initial page load so returning to it is 0ms
+            this.tagInitialHeadNodes();
             this.cacheCurrentPage();
 
             // Auto-cleanup on mutations / form submissions
@@ -424,10 +425,69 @@
             console.info('[SkillRockRouter] Instant YouTube-style navigation engine active.');
         },
 
+        tagInitialHeadNodes() {
+            const head = document.head;
+            if (!head) return;
+            let insidePageHead = false;
+            Array.from(head.childNodes).forEach((node) => {
+                if (node.nodeType === Node.COMMENT_NODE) {
+                    const txt = node.nodeValue ? node.nodeValue.trim() : '';
+                    if (txt === 'SKILLROCK_PAGE_HEAD_START') {
+                        insidePageHead = true;
+                    } else if (txt === 'SKILLROCK_PAGE_HEAD_END') {
+                        insidePageHead = false;
+                    }
+                    return;
+                }
+                if (insidePageHead && node.nodeType === Node.ELEMENT_NODE) {
+                    const tag = node.tagName.toUpperCase();
+                    if (tag === 'STYLE' || (tag === 'LINK' && node.getAttribute('rel') === 'stylesheet')) {
+                        node.setAttribute('data-skillrock-pjax-head', '1');
+                    }
+                }
+            });
+        },
+
+        syncHeadNodes(doc) {
+            const head = document.head;
+            if (!head) return;
+
+            head.querySelectorAll('[data-skillrock-pjax-head]').forEach((el) => el.remove());
+
+            let sourceNodes = [];
+            const pjaxHead = doc.getElementById('pjaxHeadNodes');
+            if (pjaxHead) {
+                sourceNodes = Array.from(pjaxHead.children);
+            } else if (doc.head) {
+                let inside = false;
+                Array.from(doc.head.childNodes).forEach((node) => {
+                    if (node.nodeType === Node.COMMENT_NODE) {
+                        const txt = node.nodeValue ? node.nodeValue.trim() : '';
+                        if (txt === 'SKILLROCK_PAGE_HEAD_START') inside = true;
+                        else if (txt === 'SKILLROCK_PAGE_HEAD_END') inside = false;
+                        return;
+                    }
+                    if (inside && node.nodeType === Node.ELEMENT_NODE) {
+                        sourceNodes.push(node);
+                    }
+                });
+            }
+
+            sourceNodes.forEach((node) => {
+                const tag = node.tagName ? node.tagName.toUpperCase() : '';
+                if (tag === 'STYLE' || (tag === 'LINK' && node.getAttribute('rel') === 'stylesheet')) {
+                    const clone = document.importNode(node, true);
+                    clone.setAttribute('data-skillrock-pjax-head', '1');
+                    head.appendChild(clone);
+                }
+            });
+        },
+
         isEligibleLink(link) {
             if (!link || !link.href) return false;
             if (link.target === '_blank' || link.hasAttribute('download')) return false;
             if (link.hasAttribute('data-no-instant') || link.classList.contains('no-instant')) return false;
+            if (link.hasAttribute('data-method') || link.hasAttribute('data-confirm')) return false;
 
             const href = link.getAttribute('href');
             if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('mailto:') || href.startsWith('tel:')) return false;
@@ -437,12 +497,13 @@
                 // Must be same origin
                 if (url.origin !== window.location.origin) return false;
 
-                // Exclude hard auth/payment/checkout/ski/exam/certificate endpoints that require standard browser redirects
+                // Exclude hard auth/payment/checkout/admin/ski/exam/certificate endpoints
                 const path = url.pathname;
                 if (
                     path.startsWith('/auth/') ||
                     path.startsWith('/auth/google') ||
                     path.startsWith('/auth/logout') ||
+                    path.startsWith('/admin') ||
                     path.startsWith('/login') ||
                     path.startsWith('/signin') ||
                     path.startsWith('/register') ||
@@ -575,7 +636,11 @@
             }
         },
 
-        renderPage(fullHtml, title, url) {
+        async renderPage(fullHtml, title, url) {
+            window.dispatchEvent(new CustomEvent('skillrock:before-navigate', {
+                detail: { fromUrl: window.location.href, toUrl: url }
+            }));
+
             document.title = title;
 
             const doc = new DOMParser().parseFromString(fullHtml, 'text/html');
@@ -583,6 +648,7 @@
             const targetContainer = document.getElementById('livePageContent');
 
             if (newContent && targetContainer) {
+                this.syncHeadNodes(doc);
                 targetContainer.innerHTML = newContent.innerHTML;
             } else {
                 // If structure differs, fallback
@@ -590,12 +656,15 @@
                 return;
             }
 
-            // Sync flashed alerts if present
-            const newFlashes = doc.querySelector('.flash-container');
-            const curFlashes = document.querySelector('.flash-container');
-            if (newFlashes && curFlashes) {
-                curFlashes.innerHTML = newFlashes.innerHTML;
+            // Sync page scripts container from partial or full document
+            const newScriptsContainer = doc.getElementById('pjaxScriptNodes') || doc.getElementById('pageScriptsContainer');
+            let targetScriptsContainer = document.getElementById('pageScriptsContainer');
+            if (!targetScriptsContainer) {
+                targetScriptsContainer = document.createElement('div');
+                targetScriptsContainer.id = 'pageScriptsContainer';
+                document.body.appendChild(targetScriptsContainer);
             }
+            targetScriptsContainer.innerHTML = newScriptsContainer ? newScriptsContainer.innerHTML : '';
 
             // Re-render Lucide icons
             if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -604,8 +673,8 @@
                 } catch (e) {}
             }
 
-            // Re-evaluate page-specific inline scripts
-            this.executePageScripts(targetContainer);
+            // Re-evaluate page-specific inline and block scripts in order
+            await this.executePageScripts([targetContainer, targetScriptsContainer]);
 
             // Scroll to anchor or top
             const hash = new URL(url, window.location.origin).hash;
@@ -624,17 +693,80 @@
             window.dispatchEvent(new CustomEvent('skillrock:navigated', { detail: { url } }));
         },
 
-        executePageScripts(container) {
-            if (!container) return;
-            const scripts = container.querySelectorAll('script');
-            scripts.forEach((oldScript) => {
-                const newScript = document.createElement('script');
-                Array.from(oldScript.attributes).forEach((attr) => {
-                    newScript.setAttribute(attr.name, attr.value);
-                });
-                newScript.textContent = oldScript.textContent;
-                oldScript.parentNode.replaceChild(newScript, oldScript);
+        async executePageScripts(containers) {
+            const containerList = Array.isArray(containers) ? containers : [containers];
+            const scripts = [];
+            containerList.forEach((c) => {
+                if (c) {
+                    c.querySelectorAll('script').forEach((s) => scripts.push(s));
+                }
             });
+
+            if (scripts.length === 0) return;
+
+            // Capture DOMContentLoaded handlers registered by swapped page scripts
+            const pendingDomReady = [];
+            const origDocAdd = document.addEventListener.bind(document);
+            const origWinAdd = window.addEventListener.bind(window);
+
+            document.addEventListener = function(type, listener, options) {
+                if (type === 'DOMContentLoaded' && typeof listener === 'function') {
+                    pendingDomReady.push({ target: document, listener });
+                    return;
+                }
+                return origDocAdd(type, listener, options);
+            };
+            window.addEventListener = function(type, listener, options) {
+                if (type === 'DOMContentLoaded' && typeof listener === 'function') {
+                    pendingDomReady.push({ target: window, listener });
+                    return;
+                }
+                return origWinAdd(type, listener, options);
+            };
+
+            try {
+                for (const oldScript of scripts) {
+                    const typeAttr = oldScript.getAttribute('type');
+                    if (typeAttr && typeAttr !== 'text/javascript' && typeAttr !== 'application/javascript') {
+                        continue;
+                    }
+
+                    const src = oldScript.getAttribute('src');
+                    if (src) {
+                        if (src.includes('youtube.com/iframe_api') && window.YT && window.YT.Player) {
+                            continue;
+                        }
+                        await new Promise((resolve) => {
+                            const newScript = document.createElement('script');
+                            Array.from(oldScript.attributes).forEach((attr) => {
+                                newScript.setAttribute(attr.name, attr.value);
+                            });
+                            newScript.onload = () => resolve();
+                            newScript.onerror = () => resolve();
+                            oldScript.parentNode.replaceChild(newScript, oldScript);
+                        });
+                    } else {
+                        const newScript = document.createElement('script');
+                        Array.from(oldScript.attributes).forEach((attr) => {
+                            newScript.setAttribute(attr.name, attr.value);
+                        });
+                        newScript.textContent = oldScript.textContent;
+                        oldScript.parentNode.replaceChild(newScript, oldScript);
+                    }
+                }
+            } finally {
+                document.addEventListener = origDocAdd;
+                window.addEventListener = origWinAdd;
+            }
+
+            // Fire captured DOMContentLoaded handlers now that DOM & scripts are ready
+            for (const entry of pendingDomReady) {
+                try {
+                    entry.listener.call(entry.target, new Event('DOMContentLoaded'));
+                } catch (err) {
+                    console.error('[SkillRockRouter] Page script init error:', err);
+                }
+            }
         },
 
         // Instant UI Tab Sync (<5ms)
@@ -684,7 +816,7 @@
             });
         },
 
-        // Speculative Hover / Touch Prefetching
+        // Centralized Speculative Hover / Touch Prefetching (deduplicated)
         async prefetchLink(link) {
             if (!this.isEligibleLink(link)) return;
 
@@ -694,10 +826,14 @@
             const url = new URL(link.href, window.location.origin);
             const cleanUrl = url.pathname + url.search;
 
-            // If already cached and fresh, skip
+            // Skip current page, active in-flight fetches, and cached entries
+            if (cleanUrl === (window.location.pathname + window.location.search)) return;
+            if (inFlightPrefetches.has(cleanUrl)) return;
+
             const cached = pageCache.get(cleanUrl);
             if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) return;
 
+            inFlightPrefetches.add(cleanUrl);
             try {
                 const resp = await fetch(link.href, {
                     headers: {
@@ -714,6 +850,8 @@
                 }
             } catch (e) {
                 // Ignore prefetch failures quietly
+            } finally {
+                inFlightPrefetches.delete(cleanUrl);
             }
         },
 
@@ -743,10 +881,14 @@
             const currentUrl = window.location.pathname + window.location.search;
             const liveContent = document.getElementById('livePageContent');
             if (liveContent) {
-                // Store serialized shell-compatible representation
                 const title = document.title;
-                const fullDocHtml = document.documentElement.outerHTML;
-                this.addToCache(currentUrl, fullDocHtml, title);
+                const headEls = Array.from(document.head.querySelectorAll('[data-skillrock-pjax-head]'))
+                    .map((el) => el.outerHTML)
+                    .join('');
+                const scriptsContainer = document.getElementById('pageScriptsContainer');
+                const scriptsHtml = scriptsContainer ? scriptsContainer.innerHTML : '';
+                const snapshot = `<div id="skillrockPjaxPayload"><title>${title.replace(/</g, '&lt;')}</title><div id="pjaxHeadNodes">${headEls}</div><div id="livePageContent">${liveContent.innerHTML}</div><div id="pjaxScriptNodes">${scriptsHtml}</div></div>`;
+                this.addToCache(currentUrl, snapshot, title);
             }
         },
 

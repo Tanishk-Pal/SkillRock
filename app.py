@@ -181,6 +181,9 @@ def create_app(config_class=Config):
             response.headers["Pragma"] = "no-cache"
 
         # Transparent Gzip Compression for HTML, CSS, JS, and JSON payloads > 500 bytes
+        if response.mimetype == "text/html":
+            response.vary.add("X-Requested-With")
+
         accept_encoding = request.headers.get("Accept-Encoding", "")
         if (
             "gzip" in accept_encoding.lower()
@@ -196,15 +199,18 @@ def create_app(config_class=Config):
                     response.set_data(compressed)
                     response.headers["Content-Encoding"] = "gzip"
                     response.headers["Content-Length"] = len(compressed)
-                    response.headers["Vary"] = "Accept-Encoding, X-Requested-With"
+                    response.vary.add("Accept-Encoding")
             except Exception:
                 pass
 
         return response
 
-    # Ensure user sessions are persistent and track last active timestamp for storage management
+    # Ensure user sessions are persistent and track last active timestamp (skip static/health endpoints)
     @app.before_request
     def handle_request_preflight():
+        path = request.path or ""
+        if path.startswith("/static/") or path in ("/healthz", "/health", "/favicon.ico", "/sw.js", "/manifest.json"):
+            return
         session.permanent = True
         if current_user and current_user.is_authenticated:
             try:
@@ -212,20 +218,10 @@ def create_app(config_class=Config):
             except Exception:
                 pass
 
-    # Storage Optimization: Run inactive user & orphan purger in background daemon thread on boot
+    # Automatic startup account deletion disabled for production data safety.
+    # Inactive-account cleanup must never execute automatically on boot or without explicit confirmation.
+
     import threading
-    def _startup_storage_clean():
-        try:
-            import time
-            time.sleep(15)  # Wait for app & DB connection to stabilize
-            from services.storage_cleaner import run_storage_optimization
-            run_storage_optimization(days=120)
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning(f"Startup storage optimization note: {e}")
-
-    threading.Thread(target=_startup_storage_clean, daemon=True).start()
-
     # Automated Student Reminders Daemon: Periodically scans for students with pending lectures or waiting certificates
     def _student_reminders_worker():
         import time
@@ -288,13 +284,15 @@ def create_app(config_class=Config):
     @app.context_processor
     def inject_global_data():
         from flask import g
+        is_pjax = request.headers.get("X-Requested-With") == "SkillRock-SPA"
         if not hasattr(g, "_cached_global_data"):
             pending_requests_count = 0
             unread_messages_count = 0
             unread_notifications_count = 0
             recent_notifications = []
             pending_payments_count = 0
-            if current_user.is_authenticated and current_user.id:
+            # Pjax partial responses do not render navbar/sidebar/notifications shell chrome
+            if not is_pjax and current_user.is_authenticated and current_user.id:
                 pending_requests_count = SwapRequest.count({
                     "receiver_id": str(current_user.id),
                     "status": "pending"
@@ -303,7 +301,8 @@ def create_app(config_class=Config):
                 try:
                     from models import Notification
                     unread_notifications_count = Notification.count_unread(current_user.id)
-                    recent_notifications = [n.to_dict() for n in Notification.find_by_recipient(current_user.id, limit=8)]
+                    recent_notifs = Notification.find_by_recipient(current_user.id, limit=8)
+                    recent_notifications = Notification.serialize_batch(recent_notifs)
                 except Exception:
                     unread_notifications_count = 0
                     recent_notifications = []
@@ -316,6 +315,7 @@ def create_app(config_class=Config):
 
             settings = PlatformSettings.get_settings()
             g._cached_global_data = {
+                "is_pjax_request": is_pjax,
                 "pending_requests_count": pending_requests_count,
                 "unread_messages_count": unread_messages_count,
                 "unread_notifications_count": unread_notifications_count,

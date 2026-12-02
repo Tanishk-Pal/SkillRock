@@ -481,6 +481,12 @@
                                     <span>Sign In &amp; Buy Now — ₹{{ course.price|int }}</span>
                                 </a>
                                 {% endif %}
+                                {% if course.intro_embed_url %}
+                                <button type="button" onclick="openCourseIntroPreview()" class="btn btn-secondary" style="margin-top: 12px; padding: 10px 22px; font-weight: 700; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: #34D399;">
+                                    <i data-lucide="play-circle" style="width: 17px; height: 17px;"></i>
+                                    <span>Watch Free Intro Video</span>
+                                </button>
+                                {% endif %}
                                 {% else %}
                                 <h3 style="font-size: 1.35rem; font-weight: 800; color: #FFFFFF; margin-bottom: 8px; letter-spacing: -0.01em;">
                                     Restricted Course Content
@@ -499,6 +505,16 @@
                                 {% endif %}
                             </div>
                         </div>
+                    {% endif %}
+                    {% if course.intro_embed_url %}
+                    <div id="courseIntroPreviewContainer" style="display: none; position: absolute; inset: 0; z-index: 20; background: #000000;">
+                        <div style="position: absolute; top: 10px; right: 10px; z-index: 25; display: flex; gap: 8px;">
+                            <button type="button" onclick="closeCourseIntroPreview()" style="background: rgba(15,23,42,0.88); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.25); padding: 6px 12px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                                ✕ Close Intro
+                            </button>
+                        </div>
+                        <iframe id="courseIntroPreviewIframe" data-src="{{ course.intro_embed_url }}&autoplay=1" title="{{ course.title }} Intro" style="width: 100%; height: 100%; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    </div>
                     {% endif %}
 
                 </div>
@@ -841,6 +857,75 @@
                             {% endif %}
                         </div>
                     </div>
+
+                    <!-- Multi-Video Topic Curriculum Playlist -->
+                    {% set curriculum_lessons = course.effective_lessons %}
+                    {% set can_stream_lessons = current_user.is_authenticated and verify_student_unlock(current_user, 'course', course.id) %}
+                    {% if curriculum_lessons and (course.lessons|length > 0 or course.intro_embed_url) %}
+                    <div id="courseCurriculumPlaylist" style="margin-bottom: 24px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                            <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 0; display: flex; align-items: center; gap: 8px;">
+                                <i data-lucide="play-square" style="width: 18px; height: 18px; color: var(--primary-action);"></i>
+                                <span>Topic-Wise Video Curriculum</span>
+                            </h3>
+                            <span style="font-size: 0.8rem; color: var(--text-muted);">{{ curriculum_lessons|length }} Video Lesson{{ 's' if curriculum_lessons|length != 1 else '' }}</span>
+                        </div>
+
+                        {% if course.intro_embed_url %}
+                        <div class="lesson-item-btn" onclick="openCourseIntroPreview(true)" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; cursor: pointer; margin-bottom: 12px; transition: all 0.2s ease;">
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <span style="padding: 4px 8px; border-radius: 6px; background: #10B981; color: #FFFFFF; font-size: 0.72rem; font-weight: 800;">FREE INTRO</span>
+                                <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-main);">{{ course.title }} — Course Introduction</div>
+                            </div>
+                            <span style="font-size: 0.78rem; color: #10B981; font-weight: 700;">▶ Watch Intro</span>
+                        </div>
+                        {% endif %}
+
+                        {% for topic_group in curriculum_lessons | groupby('topic') %}
+                        <div style="margin-bottom: 14px; border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden;">
+                            <div style="padding: 10px 14px; background: rgba(99, 102, 241, 0.08); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+                                <strong style="font-size: 0.88rem; color: var(--text-main);">{{ topic_group.grouper }}</strong>
+                                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">{{ topic_group.list|length }} Lesson{{ 's' if topic_group.list|length != 1 else '' }}</span>
+                            </div>
+                            <div style="display: flex; flex-direction: column;">
+                                {% for les in topic_group.list %}
+                                {% set lp = enrollment.lesson_progress.get(les.id, {}) if (enrollment and enrollment.lesson_progress) else {} %}
+                                {% set is_done = lp.get('completed', False) %}
+                                <div class="lesson-item-btn {% if (enrollment and enrollment.last_lesson_id == les.id) or (not (enrollment and enrollment.last_lesson_id) and loop.first and topic_group.grouper == curriculum_lessons[0].topic) %}active-lesson{% endif %}"
+                                     data-lesson-id="{{ les.id }}"
+                                     data-video-id="{{ les.youtube_video_id }}"
+                                     data-start-seconds="{{ les.start_seconds or 0 }}"
+                                     data-lesson-title="{{ les.title }}"
+                                     onclick="{% if can_stream_lessons %}window.selectCourseLesson && window.selectCourseLesson(this){% else %}document.getElementById('skillrockPlayerFrame').scrollIntoView({behavior:'smooth'}){% endif %}"
+                                     style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border-color); cursor: pointer; background: var(--bg-card); transition: background 0.15s ease;">
+                                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                                        <span class="lesson-status-dot" data-lesson-dot="{{ les.id }}" style="width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 0.74rem; font-weight: 800; background: {% if is_done %}#10B981; color: #FFFFFF{% else %}rgba(99,102,241,0.12); color: var(--primary-action){% endif %};">
+                                            {% if is_done %}✓{% else %}{{ les.order }}{% endif %}
+                                        </span>
+                                        <div style="min-width: 0;">
+                                            <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ les.title }}</div>
+                                            {% if les.start_seconds and les.start_seconds > 0 %}
+                                            <div style="font-size: 0.74rem; color: var(--text-muted);">Starts at {{ '%02d:%02d' % (les.start_seconds // 60, les.start_seconds % 60) }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                                        {% if les.duration %}
+                                        <span class="badge" style="background: rgba(99,102,241,0.1); color: var(--primary-action); font-family: monospace; font-size: 0.76rem; font-weight: 700; padding: 3px 8px; border-radius: 6px;">{{ les.duration }}</span>
+                                        {% endif %}
+                                        {% if not can_stream_lessons %}
+                                        <i data-lucide="lock" style="width: 14px; height: 14px; color: #F59E0B;"></i>
+                                        {% else %}
+                                        <i data-lucide="play" style="width: 14px; height: 14px; color: var(--primary-action);"></i>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
 
                     <!-- Chapters Playlist (Clickable Video Navigation) -->
                     {% if modules_data and modules_data.chapters %}
@@ -1865,7 +1950,16 @@
 
     let videoCompleted = {{ 'true' if (enrollment and (enrollment.video_completed or enrollment.watch_percent >= 80)) else 'false' }};
 
-    const youtubeVideoId = "{{ course.youtube_video_id or '' }}";
+    const lessonProgressMap = {{ (enrollment.lesson_progress if (enrollment and enrollment.lesson_progress) else {}) | tojson }};
+    const courseLessons = {{ (course.effective_lessons if course else []) | tojson }};
+    let activeLessonId = "{{ enrollment.last_lesson_id if (enrollment and enrollment.last_lesson_id) else (course.effective_lessons[0].id if (course and course.effective_lessons) else '') }}";
+    const activeLessonObj = courseLessons.find(l => l.id === activeLessonId) || courseLessons[0] || null;
+    let activeStartSeconds = activeLessonObj ? (parseInt(activeLessonObj.start_seconds || 0, 10) || 0) : 0;
+    if (activeLessonObj && lessonProgressMap[activeLessonObj.id] && lessonProgressMap[activeLessonObj.id].max_watch_seconds) {
+        maxWatchedSeconds = Math.max(activeStartSeconds, lessonProgressMap[activeLessonObj.id].max_watch_seconds);
+    }
+
+    const youtubeVideoId = (activeLessonObj && activeLessonObj.youtube_video_id) ? activeLessonObj.youtube_video_id : "{{ course.youtube_video_id or '' }}";
 
     const submitProjectUrl = "{{ url_for('learning.submit_project', assignment_id=assignment.id) if assignment else '#' }}";
 
@@ -1945,7 +2039,10 @@
 
                 events: {
 
-                    onReady: onPlayerReady,
+                    onReady: function(ev) {
+                        window._skillrockActivePlayer = player;
+                        onPlayerReady(ev);
+                    },
 
                     onStateChange: onPlayerStateChange,
 
@@ -1967,11 +2064,15 @@
 
     function onPlayerReady(event) {
 
-        if (initialWatchSeconds > 0) {
+        const resumeTarget = activeLessonObj && lessonProgressMap[activeLessonObj.id]
+            ? Math.max(activeStartSeconds, lessonProgressMap[activeLessonObj.id].watch_seconds || 0)
+            : Math.max(activeStartSeconds, initialWatchSeconds);
+
+        if (resumeTarget > 0) {
 
             try {
 
-                player.seekTo(initialWatchSeconds, true);
+                player.seekTo(resumeTarget, true);
 
             } catch(e) {
 
@@ -2728,9 +2829,8 @@
                 body: JSON.stringify({
 
                     course_id: courseId,
-
+                    lesson_id: activeLessonId || "",
                     watch_seconds: currentSecs,
-
                     video_duration: durationSecs
 
                 })
@@ -2763,6 +2863,19 @@
 
                 }
 
+                if (data.lesson_progress) {
+                    Object.assign(lessonProgressMap, data.lesson_progress);
+                    Object.keys(data.lesson_progress).forEach(lid => {
+                        if (data.lesson_progress[lid] && data.lesson_progress[lid].completed) {
+                            const dot = document.querySelector(`[data-lesson-dot="${lid}"]`);
+                            if (dot) {
+                                dot.style.background = '#10B981';
+                                dot.style.color = '#FFFFFF';
+                                dot.textContent = '✓';
+                            }
+                        }
+                    });
+                }
                 if (videoCompleted || currentPercent >= 80) {
 
                     unlockSubmitButtons();
@@ -2807,37 +2920,66 @@
 
     }
 
-    // Save on tab close or navigation
-
-    window.addEventListener("beforeunload", () => {
-
+    // Save on tab close or Pjax navigation and clean up intervals
+    const persistProgressBeacon = () => {
         if (player && typeof player.getCurrentTime === "function") {
-
             const currentSecs = Math.floor(player.getCurrentTime() || 0);
-
             const durationSecs = Math.floor(player.getDuration() || 0);
-
             if (currentSecs > 0 && navigator.sendBeacon) {
-
                 const payload = JSON.stringify({
-
                     course_id: courseId,
-
+                    lesson_id: activeLessonId || "",
                     watch_seconds: currentSecs,
-
                     video_duration: durationSecs
-
                 });
-
                 const blob = new Blob([payload], { type: 'application/json' });
-
                 navigator.sendBeacon("{{ url_for('learning.save_course_progress') }}", blob);
-
             }
-
         }
+    };
+    const cleanupCoursePlayer = () => {
+        persistProgressBeacon();
+        if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = null; }
+        if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+        if (controlsFadeTimeout) { clearTimeout(controlsFadeTimeout); controlsFadeTimeout = null; }
+        window.removeEventListener("beforeunload", persistProgressBeacon);
+    };
+    window.addEventListener("beforeunload", persistProgressBeacon, { once: true });
+    window.addEventListener("skillrock:before-navigate", cleanupCoursePlayer, { once: true });
 
-    });
+    // Multi-Lesson Dynamic Switcher (zero page reload)
+    window.selectCourseLesson = function(btnOrEl) {
+        if (!btnOrEl) return;
+        const lid = btnOrEl.getAttribute("data-lesson-id") || "";
+        const vid = btnOrEl.getAttribute("data-video-id") || "";
+        const startSec = parseInt(btnOrEl.getAttribute("data-start-seconds") || "0", 10) || 0;
+        if (!vid) return;
+
+        // Close intro preview if open
+        if (window.closeCourseIntroPreview) window.closeCourseIntroPreview();
+
+        activeLessonId = lid;
+        activeStartSeconds = startSec;
+        const savedLp = lessonProgressMap[lid] || {};
+        maxWatchedSeconds = Math.max(startSec, savedLp.max_watch_seconds || 0);
+
+        document.querySelectorAll(".lesson-item-btn").forEach(el => {
+            el.classList.remove("active-lesson");
+            el.style.borderLeft = "";
+        });
+        btnOrEl.classList.add("active-lesson");
+        btnOrEl.style.borderLeft = "4px solid var(--primary-action)";
+
+        const frame = document.getElementById("skillrockPlayerFrame");
+        if (frame) frame.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        if (player && typeof player.loadVideoById === "function") {
+            player.loadVideoById({
+                videoId: vid,
+                startSeconds: savedLp.watch_seconds ? Math.max(startSec, savedLp.watch_seconds) : startSec
+            });
+        }
+    };
 
     // Start initialization
 
@@ -2865,6 +3007,30 @@ function toggleFoldSection(bodyId, chevronId, promptId) {
         prompt.textContent = isVisible ? "Click to view full details" : "Click to fold / hide";
     }
 }
+</script>
+
+<script>
+window.openCourseIntroPreview = function(scrollTop) {
+    const box = document.getElementById("courseIntroPreviewContainer");
+    const iframe = document.getElementById("courseIntroPreviewIframe");
+    if (box && iframe) {
+        const targetSrc = iframe.getAttribute("data-src");
+        if (targetSrc && iframe.getAttribute("src") !== targetSrc) {
+            iframe.setAttribute("src", targetSrc);
+        }
+        box.style.display = "block";
+        if (scrollTop) {
+            const frame = document.getElementById("skillrockPlayerFrame");
+            if (frame) frame.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+    }
+};
+window.closeCourseIntroPreview = function() {
+    const box = document.getElementById("courseIntroPreviewContainer");
+    const iframe = document.getElementById("courseIntroPreviewIframe");
+    if (box) box.style.display = "none";
+    if (iframe) iframe.removeAttribute("src");
+};
 </script>
 
 <script>
@@ -2899,10 +3065,11 @@ function switchCourseTab(tabId) {
 }
 
 function seekToChapter(seconds) {
-    if (typeof player !== 'undefined' && player && typeof player.seekTo === 'function') {
-        player.seekTo(seconds, true);
-        if (typeof player.playVideo === 'function') {
-            player.playVideo();
+    const activeP = window._skillrockActivePlayer || (typeof player !== 'undefined' ? player : null);
+    if (activeP && typeof activeP.seekTo === 'function') {
+        activeP.seekTo(seconds, true);
+        if (typeof activeP.playVideo === 'function') {
+            activeP.playVideo();
         }
         const frame = document.getElementById('skillrockPlayerFrame');
         if (frame) {
@@ -2914,8 +3081,8 @@ function seekToChapter(seconds) {
 }
 
 // Practice Assessment Interactive Checker
-let practiceScore = 0;
-const answeredQuestions = new Set();
+var practiceScore = 0;
+var answeredQuestions = new Set();
 
 function checkPracticeMcq(btn, isCorrect, explanationId, qIdx) {
     const card = document.getElementById('practice-card-' + qIdx);
@@ -3128,10 +3295,44 @@ function speakEnglish(text) {
     border-color: var(--primary-action, #6366F1) !important;
     background: rgba(99,102,241,0.06) !important;
 }
+.course-detail-container {
+    width: 100%;
+    max-width: 1140px;
+    box-sizing: border-box;
+}
+.course-layout-grid {
+    width: 100%;
+}
+.course-layout-grid > * {
+    min-width: 0;
+    max-width: 100%;
+}
+.lesson-item-btn:hover, .lesson-item-btn.active-lesson {
+    background: rgba(99, 102, 241, 0.08) !important;
+}
+@media (max-width: 1024px) {
+    .course-layout-grid {
+        grid-template-columns: 1fr !important;
+        gap: 18px !important;
+    }
+}
 @media (max-width: 768px) {
     .course-mod-tab {
         padding: 6px 10px;
         font-size: 0.78rem;
+    }
+    .skillrock-player-frame:has(.skillrock-restricted-player-preview) {
+        aspect-ratio: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        padding-bottom: 0 !important;
+    }
+    .skillrock-restricted-player-preview {
+        position: relative !important;
+        inset: auto !important;
+        height: auto !important;
+        min-height: 0 !important;
+        padding: 16px 8px !important;
     }
 }
 </style>

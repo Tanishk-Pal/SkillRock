@@ -18,7 +18,7 @@ def get_notifications():
     return jsonify({
         "success": True,
         "unread_count": unread_count,
-        "notifications": [n.to_dict() for n in notifs]
+        "notifications": Notification.serialize_batch(notifs)
     })
 
 @notifications_bp.route("/read/<notif_id>", methods=["POST"])

@@ -969,9 +969,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // Fast 1000ms polling for live real-time synchronization
     const pollInterval = setInterval(pollMessages, 1000);
 
-    window.addEventListener("beforeunload", () => {
+    // Cleanup polling when navigating away via Pjax or closing tab
+    const cleanupChatPolling = () => {
         clearInterval(pollInterval);
-    });
+    };
+    window.addEventListener("beforeunload", cleanupChatPolling, { once: true });
+    window.addEventListener("skillrock:before-navigate", cleanupChatPolling, { once: true });
 
     // Contact search filter
     const searchInput = document.getElementById("contactSearchInput");

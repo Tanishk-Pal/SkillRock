@@ -13,12 +13,17 @@ from datetime import datetime, timezone, timedelta
 logger = logging.getLogger(__name__)
 
 
-def purge_inactive_users(days=120):
+def purge_inactive_users(days=120, allow_user_purge=False):
     """
     Permanently purges users inactive for more than `days` days (default: 120 days)
     and cascades deletion across all related MongoDB collections to reclaim storage.
-    PROTECTED: Administrators (role == 'admin' or email == 'palt51419@gmail.com') are NEVER deleted.
+    PROTECTED: Disabled unless allow_user_purge=True is explicitly supplied.
+    Administrators (role == 'admin' or email == 'palt51419@gmail.com') are NEVER deleted.
     """
+    if not allow_user_purge:
+        logger.warning("[STORAGE CLEANER] Blocked automatic/unconfirmed user account purge (allow_user_purge=False).")
+        return 0
+
     from models.mongo import get_db, User
     db = get_db()
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
@@ -84,9 +89,9 @@ def purge_orphaned_records():
     return reclaimed
 
 
-def run_storage_optimization(days=120):
-    """Executes full storage optimization suite and returns telemetry metrics."""
-    purged_users = purge_inactive_users(days=days)
+def run_storage_optimization(days=120, allow_user_purge=False):
+    """Executes storage maintenance and returns telemetry metrics (user purging requires explicit opt-in)."""
+    purged_users = purge_inactive_users(days=days, allow_user_purge=allow_user_purge)
     orphaned_records = purge_orphaned_records()
     logger.info(f"[STORAGE OPTIMIZATION COMPLETE] Purged {purged_users} inactive users and {orphaned_records} orphaned records.")
     return {
