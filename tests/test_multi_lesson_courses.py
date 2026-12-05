@@ -165,6 +165,14 @@ class TestMultiLessonCourses(unittest.TestCase):
         self.assertEqual(d2["watch_percent"], 100)
         self.assertTrue(d2["video_completed"])
 
+        # Verify course detail renders playlist Autoplay Next toggle & Up Next overlay hooks
+        detail = self.client.get("/learning/courses/multi-les-web-free")
+        self.assertEqual(detail.status_code, 200)
+        detail_html = detail.get_data(as_text=True)
+        self.assertIn("autoplayNextToggle", detail_html)
+        self.assertIn("btnOverlayNextLecture", detail_html)
+        self.assertIn("playNextLessonById", detail_html)
+
         # Verify my-learning batched route renders smoothly
         ml = self.client.get("/learning/my-learning")
         self.assertEqual(ml.status_code, 200)

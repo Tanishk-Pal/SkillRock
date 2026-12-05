@@ -269,15 +269,29 @@
 
                         </div>
 
-                        <h3 style="font-size: 1.35rem; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">Lecture Completed! 🎉</h3>
+                        <h3 id="completionOverlayTitle" style="font-size: 1.35rem; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">Lecture Completed! 🎉</h3>
 
-                        <p style="font-size: 0.92rem; color: #94A3B8; max-width: 440px; line-height: 1.5; margin-bottom: 20px;">
+                        <p id="completionOverlaySubtitle" style="font-size: 0.92rem; color: #94A3B8; max-width: 440px; line-height: 1.5; margin-bottom: 20px;">
 
                             You have fully watched this masterclass lecture. Your milestone progress is 100% verified.
 
                         </p>
 
                         <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;">
+
+                            <button type="button" id="btnOverlayNextLecture" class="btn btn-primary" style="display: none; padding: 10px 22px; font-weight: 800; align-items: center; gap: 8px; background: #6366F1; border-color: #6366F1;">
+
+                                <i data-lucide="skip-forward" style="width: 16px; height: 16px;"></i>
+
+                                <span id="btnOverlayNextLectureLabel">Play Next Lecture</span>
+
+                            </button>
+
+                            <button type="button" id="btnOverlayCancelAutoplay" class="btn btn-secondary" style="display: none; padding: 10px 16px; font-weight: 700; align-items: center; gap: 6px;">
+
+                                <span>Cancel Autoplay</span>
+
+                            </button>
 
                             <button type="button" id="btnOverlayRewatch" class="btn btn-secondary" style="padding: 10px 20px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px;">
 
@@ -868,7 +882,15 @@
                                 <i data-lucide="play-square" style="width: 18px; height: 18px; color: var(--primary-action);"></i>
                                 <span>Topic-Wise Video Curriculum</span>
                             </h3>
-                            <span style="font-size: 0.8rem; color: var(--text-muted);">{{ curriculum_lessons|length }} Video Lesson{{ 's' if curriculum_lessons|length != 1 else '' }}</span>
+                            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                                {% if curriculum_lessons|length > 1 %}
+                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-main); cursor: pointer; padding: 4px 10px; border-radius: 9999px; background: rgba(99,102,241,0.1); border: 1px solid rgba(99,102,241,0.28);">
+                                    <input type="checkbox" id="autoplayNextToggle" checked style="accent-color: #6366F1; width: 14px; height: 14px; cursor: pointer;">
+                                    <span>Autoplay Next</span>
+                                </label>
+                                {% endif %}
+                                <span style="font-size: 0.8rem; color: var(--text-muted);">{{ curriculum_lessons|length }} Video Lesson{{ 's' if curriculum_lessons|length != 1 else '' }}</span>
+                            </div>
                         </div>
 
                         {% if course.intro_embed_url %}
@@ -1960,6 +1982,29 @@
     }
 
     const youtubeVideoId = (activeLessonObj && activeLessonObj.youtube_video_id) ? activeLessonObj.youtube_video_id : "{{ course.youtube_video_id or '' }}";
+    let currentVideoId = youtubeVideoId;
+    let isLectureEndedHandled = false;
+    let autoplayTimer = null;
+    let pendingNextLessonId = null;
+
+    function getAutoplayEnabled() {
+        const toggle = document.getElementById("autoplayNextToggle");
+        if (toggle) return Boolean(toggle.checked);
+        try {
+            return localStorage.getItem("skillrock_autoplay_next") !== "false";
+        } catch (e) {
+            return true;
+        }
+    }
+
+    function cancelAutoplayCountdown() {
+        if (autoplayTimer) {
+            clearInterval(autoplayTimer);
+            autoplayTimer = null;
+        }
+        const btnCancel = document.getElementById("btnOverlayCancelAutoplay");
+        if (btnCancel) btnCancel.style.display = "none";
+    }
 
     const submitProjectUrl = "{{ url_for('learning.submit_project', assignment_id=assignment.id) if assignment else '#' }}";
 
@@ -2064,8 +2109,14 @@
 
     function onPlayerReady(event) {
 
-        const resumeTarget = activeLessonObj && lessonProgressMap[activeLessonObj.id]
-            ? Math.max(activeStartSeconds, lessonProgressMap[activeLessonObj.id].watch_seconds || 0)
+        const savedActiveLp = (activeLessonObj && lessonProgressMap[activeLessonObj.id]) ? lessonProgressMap[activeLessonObj.id] : null;
+        const savedActiveDur = savedActiveLp ? (parseInt(savedActiveLp.video_duration || 0, 10) || 0) : 0;
+        const activeNearEnd = savedActiveLp && (
+            Boolean(savedActiveLp.completed) ||
+            (savedActiveDur > 0 && (savedActiveLp.watch_seconds || 0) >= Math.max(0, savedActiveDur - 3))
+        );
+        const resumeTarget = savedActiveLp
+            ? (activeNearEnd ? activeStartSeconds : Math.max(activeStartSeconds, savedActiveLp.watch_seconds || 0))
             : Math.max(activeStartSeconds, initialWatchSeconds);
 
         if (resumeTarget > 0) {
@@ -2095,6 +2146,17 @@
         const playIcon = document.getElementById("iconPlayPause");
 
         if (event.data === YT.PlayerState.PLAYING) {
+            const curSecsNow = (player && typeof player.getCurrentTime === "function") ? (player.getCurrentTime() || 0) : 0;
+            const durSecsNow = (player && typeof player.getDuration === "function") ? (player.getDuration() || 0) : 0;
+            const loadedVideoId = (player && typeof player.getVideoData === "function" && player.getVideoData())
+                ? (player.getVideoData().video_id || "")
+                : "";
+            if ((!loadedVideoId || loadedVideoId === currentVideoId) && (!durSecsNow || curSecsNow < Math.max(0.5, durSecsNow - 1.0))) {
+                isLectureEndedHandled = false;
+                cancelAutoplayCountdown();
+                const activeOverlay = document.getElementById("skillrockCompletionOverlay");
+                if (activeOverlay) activeOverlay.classList.remove("active");
+            }
 
             if (frame) {
 
@@ -2175,6 +2237,7 @@
     function checkPlaybackWatchdog() {
 
         if (!player || typeof player.getCurrentTime !== "function") return;
+        if (isLectureEndedHandled) return;
 
         const state = player.getPlayerState();
 
@@ -2224,7 +2287,32 @@
 
     }
 
+    function playNextLessonById(lessonId) {
+        if (!lessonId) return;
+        const nextEl = document.querySelector(`.lesson-item-btn[data-lesson-id="${lessonId}"]`);
+        if (nextEl && window.selectCourseLesson) {
+            window.selectCourseLesson(nextEl, { scroll: false });
+            return;
+        }
+        const lessonObj = courseLessons.find(l => l.id === lessonId);
+        if (lessonObj && window.selectCourseLesson) {
+            window.selectCourseLesson({
+                getAttribute: (attr) => {
+                    if (attr === "data-lesson-id") return lessonObj.id;
+                    if (attr === "data-video-id") return lessonObj.youtube_video_id;
+                    if (attr === "data-start-seconds") return String(lessonObj.start_seconds || 0);
+                    return "";
+                }
+            }, { scroll: false });
+        }
+    }
+
     function onLectureEnded() {
+        if (isLectureEndedHandled) return;
+        isLectureEndedHandled = true;
+        cancelAutoplayCountdown();
+
+        const endedLessonId = activeLessonId;
 
         if (player && typeof player.pauseVideo === "function") {
 
@@ -2232,7 +2320,26 @@
 
         }
 
+        if (player && typeof player.getDuration === "function") {
+
+            const dur = Math.floor(player.getDuration() || 0);
+
+            if (dur > 0) {
+                maxWatchedSeconds = dur;
+                syncPlaybackProgress(dur, dur, endedLessonId);
+            }
+
+        }
+
+        const curIdx = courseLessons.findIndex(l => l.id === endedLessonId);
+        const nextLesson = (curIdx >= 0 && curIdx + 1 < courseLessons.length) ? courseLessons[curIdx + 1] : null;
+
         const overlay = document.getElementById("skillrockCompletionOverlay");
+        const titleEl = document.getElementById("completionOverlayTitle");
+        const subEl = document.getElementById("completionOverlaySubtitle");
+        const btnNext = document.getElementById("btnOverlayNextLecture");
+        const btnNextLabel = document.getElementById("btnOverlayNextLectureLabel");
+        const btnCancel = document.getElementById("btnOverlayCancelAutoplay");
 
         if (overlay) {
 
@@ -2240,14 +2347,39 @@
 
         }
 
-        if (player && typeof player.getDuration === "function") {
+        if (nextLesson && btnNext && btnNextLabel) {
+            pendingNextLessonId = nextLesson.id;
+            btnNext.style.display = "inline-flex";
 
-            const dur = Math.floor(player.getDuration() || 0);
+            if (getAutoplayEnabled()) {
+                let remaining = 3;
+                if (titleEl) titleEl.textContent = "Lecture Completed! Up Next...";
+                if (subEl) subEl.textContent = `Next: ${nextLesson.title} — starting automatically in ${remaining}s`;
+                btnNextLabel.textContent = `Play Next Now (${remaining}s)`;
+                if (btnCancel) btnCancel.style.display = "inline-flex";
 
-            maxWatchedSeconds = dur;
-
-            syncPlaybackProgress(dur, dur);
-
+                autoplayTimer = setInterval(() => {
+                    remaining -= 1;
+                    if (remaining <= 0) {
+                        cancelAutoplayCountdown();
+                        playNextLessonById(nextLesson.id);
+                    } else {
+                        if (subEl) subEl.textContent = `Next: ${nextLesson.title} — starting automatically in ${remaining}s`;
+                        btnNextLabel.textContent = `Play Next Now (${remaining}s)`;
+                    }
+                }, 1000);
+            } else {
+                if (titleEl) titleEl.textContent = "Lecture Completed! 🎉";
+                if (subEl) subEl.textContent = `Finished! Ready for next lecture: ${nextLesson.title}`;
+                btnNextLabel.textContent = "Play Next Lecture";
+                if (btnCancel) btnCancel.style.display = "none";
+            }
+        } else {
+            pendingNextLessonId = null;
+            if (titleEl) titleEl.textContent = courseLessons.length > 1 ? "All Lectures Completed! 🎉" : "Lecture Completed! 🎉";
+            if (subEl) subEl.textContent = "You have fully watched this masterclass lecture. Your milestone progress is 100% verified.";
+            if (btnNext) btnNext.style.display = "none";
+            if (btnCancel) btnCancel.style.display = "none";
         }
 
     }
@@ -2266,7 +2398,7 @@
 
         if (!frame) return;
 
-        const ytWatchUrl = `https://www.youtube.com/watch?v=${youtubeVideoId}`;
+        const ytWatchUrl = `https://www.youtube.com/watch?v=${currentVideoId || youtubeVideoId}`;
 
         frame.innerHTML = `
 
@@ -2317,6 +2449,9 @@
         const scrubber = document.getElementById("scrubberWrapper");
 
         const btnRewatch = document.getElementById("btnOverlayRewatch");
+        const btnNext = document.getElementById("btnOverlayNextLecture");
+        const btnCancelAutoplay = document.getElementById("btnOverlayCancelAutoplay");
+        const autoplayToggle = document.getElementById("autoplayNextToggle");
 
         const frame = document.getElementById("skillrockPlayerFrame");
 
@@ -2350,9 +2485,49 @@
 
         if (btnFs) btnFs.addEventListener("click", () => togglePlayerFullscreen());
 
+        if (autoplayToggle) {
+            try {
+                const savedAuto = localStorage.getItem("skillrock_autoplay_next");
+                if (savedAuto !== null) {
+                    autoplayToggle.checked = savedAuto !== "false";
+                }
+            } catch (e) {}
+            autoplayToggle.addEventListener("change", () => {
+                try {
+                    localStorage.setItem("skillrock_autoplay_next", autoplayToggle.checked ? "true" : "false");
+                } catch (e) {}
+            });
+        }
+
+        if (btnNext) {
+            btnNext.addEventListener("click", () => {
+                cancelAutoplayCountdown();
+                if (pendingNextLessonId) {
+                    playNextLessonById(pendingNextLessonId);
+                }
+            });
+        }
+
+        if (btnCancelAutoplay) {
+            btnCancelAutoplay.addEventListener("click", () => {
+                cancelAutoplayCountdown();
+                const titleEl = document.getElementById("completionOverlayTitle");
+                const subEl = document.getElementById("completionOverlaySubtitle");
+                const btnNextLabel = document.getElementById("btnOverlayNextLectureLabel");
+                if (titleEl) titleEl.textContent = "Lecture Completed! 🎉";
+                if (subEl && pendingNextLessonId) {
+                    const nextObj = courseLessons.find(l => l.id === pendingNextLessonId);
+                    if (nextObj) subEl.textContent = `Autoplay paused. Ready for: ${nextObj.title}`;
+                }
+                if (btnNextLabel) btnNextLabel.textContent = "Play Next Lecture";
+            });
+        }
+
         if (btnRewatch) {
 
             btnRewatch.addEventListener("click", () => {
+                cancelAutoplayCountdown();
+                isLectureEndedHandled = false;
 
                 const overlay = document.getElementById("skillrockCompletionOverlay");
 
@@ -2360,7 +2535,7 @@
 
                 if (player && typeof player.seekTo === "function") {
 
-                    player.seekTo(0, true);
+                    player.seekTo(activeStartSeconds || 0, true);
 
                     player.playVideo();
 
@@ -2710,9 +2885,9 @@
 
         }
 
-        // Live smooth progress estimation
+        // Live smooth progress estimation (single-video courses only; multi-lesson courses sync average via backend)
 
-        if (durationSecs > 0) {
+        if (durationSecs > 0 && courseLessons.length <= 1) {
 
             const calculatedPct = Math.min(100, Math.round((maxWatchedSeconds / durationSecs) * 100));
 
@@ -2794,11 +2969,13 @@
 
     }
 
-    async function syncPlaybackProgress(overrideSecs, overrideDur) {
+    async function syncPlaybackProgress(overrideSecs, overrideDur, targetLessonId) {
 
         let currentSecs = overrideSecs;
 
         let durationSecs = overrideDur;
+
+        const lessonToSave = (targetLessonId !== undefined) ? targetLessonId : (activeLessonId || "");
 
         if (currentSecs === undefined) {
 
@@ -2829,7 +3006,7 @@
                 body: JSON.stringify({
 
                     course_id: courseId,
-                    lesson_id: activeLessonId || "",
+                    lesson_id: lessonToSave,
                     watch_seconds: currentSecs,
                     video_duration: durationSecs
 
@@ -2939,6 +3116,7 @@
     };
     const cleanupCoursePlayer = () => {
         persistProgressBeacon();
+        cancelAutoplayCountdown();
         if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = null; }
         if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
         if (controlsFadeTimeout) { clearTimeout(controlsFadeTimeout); controlsFadeTimeout = null; }
@@ -2948,35 +3126,53 @@
     window.addEventListener("skillrock:before-navigate", cleanupCoursePlayer, { once: true });
 
     // Multi-Lesson Dynamic Switcher (zero page reload)
-    window.selectCourseLesson = function(btnOrEl) {
+    window.selectCourseLesson = function(btnOrEl, opts) {
         if (!btnOrEl) return;
         const lid = btnOrEl.getAttribute("data-lesson-id") || "";
         const vid = btnOrEl.getAttribute("data-video-id") || "";
         const startSec = parseInt(btnOrEl.getAttribute("data-start-seconds") || "0", 10) || 0;
         if (!vid) return;
 
+        // Cancel pending autoplay timer and dismiss completion overlay
+        cancelAutoplayCountdown();
+        pendingNextLessonId = null;
+        isLectureEndedHandled = true; // Unlocked once new video starts playing
+        const overlay = document.getElementById("skillrockCompletionOverlay");
+        if (overlay) overlay.classList.remove("active");
+
         // Close intro preview if open
         if (window.closeCourseIntroPreview) window.closeCourseIntroPreview();
 
         activeLessonId = lid;
         activeStartSeconds = startSec;
+        currentVideoId = vid;
         const savedLp = lessonProgressMap[lid] || {};
         maxWatchedSeconds = Math.max(startSec, savedLp.max_watch_seconds || 0);
+        const savedDur = parseInt(savedLp.video_duration || 0, 10) || 0;
+        const alreadyNearEnd = Boolean(savedLp.completed) || (savedDur > 0 && (savedLp.watch_seconds || 0) >= Math.max(0, savedDur - 3));
+        const resumeAt = alreadyNearEnd
+            ? startSec
+            : (savedLp.watch_seconds ? Math.max(startSec, savedLp.watch_seconds) : startSec);
 
         document.querySelectorAll(".lesson-item-btn").forEach(el => {
             el.classList.remove("active-lesson");
             el.style.borderLeft = "";
         });
-        btnOrEl.classList.add("active-lesson");
-        btnOrEl.style.borderLeft = "4px solid var(--primary-action)";
+        if (btnOrEl instanceof Element) {
+            btnOrEl.classList.add("active-lesson");
+            btnOrEl.style.borderLeft = "4px solid var(--primary-action)";
+        }
 
-        const frame = document.getElementById("skillrockPlayerFrame");
-        if (frame) frame.scrollIntoView({ behavior: "smooth", block: "center" });
+        const shouldScroll = !(opts && opts.scroll === false) && !document.fullscreenElement;
+        if (shouldScroll) {
+            const frame = document.getElementById("skillrockPlayerFrame");
+            if (frame) frame.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
 
         if (player && typeof player.loadVideoById === "function") {
             player.loadVideoById({
                 videoId: vid,
-                startSeconds: savedLp.watch_seconds ? Math.max(startSec, savedLp.watch_seconds) : startSec
+                startSeconds: resumeAt
             });
         }
     };
@@ -3065,6 +3261,8 @@ function switchCourseTab(tabId) {
 }
 
 function seekToChapter(seconds) {
+    const ov = document.getElementById('skillrockCompletionOverlay');
+    if (ov) ov.classList.remove('active');
     const activeP = window._skillrockActivePlayer || (typeof player !== 'undefined' ? player : null);
     if (activeP && typeof activeP.seekTo === 'function') {
         activeP.seekTo(seconds, true);
