@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast static asset delivery, and installability.
  */
 
-const CACHE_NAME = "skillrock-v1.4.0";
+const CACHE_NAME = "skillrock-v1.4.1";
 
 const PRECACHE_ASSETS = [
   "/",

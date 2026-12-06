@@ -96,6 +96,9 @@ class StabilityMobileTestSeriesTests(unittest.TestCase):
         detail_html = self.client.get(f"/learning/courses/{free.slug}").get_data(as_text=True)
         self.assertIn("skillrockErrorFallback", detail_html)
         self.assertIn("player.destroy()", detail_html)
+        self.assertIn("desktopCurriculumAnchor", detail_html)
+        self.assertIn("mobileCurriculumAnchor", detail_html)
+        self.assertNotIn("Chapter Playlist (Click to Jump Video)", detail_html)
 
     def test_r2_shell_bloat_removed_and_mobile_css_present(self):
         res = self.client.get("/")

@@ -24,8 +24,25 @@
 
     @media (max-width: 768px) {
         #ski-floating-container {
-            bottom: 80px;
-            right: 16px;
+            bottom: 74px;
+            right: 12px;
+        }
+        .ski-pet-sphere {
+            width: 50px;
+            height: 50px;
+        }
+        .ski-observer-bubble {
+            bottom: 60px;
+            max-width: min(230px, calc(100vw - 24px)) !important;
+            width: max-content !important;
+            font-size: 0.76rem !important;
+            white-space: normal !important;
+            word-break: break-word !important;
+        }
+        .ski-popup-window {
+            bottom: 62px;
+            max-width: calc(100vw - 20px) !important;
+            max-height: calc(100dvh - 150px) !important;
         }
     }
 
@@ -908,6 +925,44 @@
         }, 2300);
     }
 
+    function syncBubbleSide() {
+        const rect = container.getBoundingClientRect();
+        const onLeftHalf = (rect.left + rect.width / 2) < (window.innerWidth / 2);
+        if (obsBubble) {
+            if (onLeftHalf) {
+                obsBubble.style.left = '0';
+                obsBubble.style.right = 'auto';
+                obsBubble.style.borderBottomLeftRadius = '4px';
+                obsBubble.style.borderBottomRightRadius = '16px';
+            } else {
+                obsBubble.style.right = '0';
+                obsBubble.style.left = 'auto';
+                obsBubble.style.borderBottomRightRadius = '4px';
+                obsBubble.style.borderBottomLeftRadius = '16px';
+            }
+        }
+        if (popup) {
+            if (window.innerWidth <= 768) {
+                popup.style.position = 'fixed';
+                popup.style.left = '10px';
+                popup.style.right = '10px';
+                popup.style.width = 'auto';
+                popup.style.bottom = '132px';
+            } else {
+                popup.style.position = 'absolute';
+                popup.style.width = '';
+                popup.style.bottom = '80px';
+                if (onLeftHalf) {
+                    popup.style.left = '0';
+                    popup.style.right = 'auto';
+                } else {
+                    popup.style.right = '0';
+                    popup.style.left = 'auto';
+                }
+            }
+        }
+    }
+
     function initPetPosition() {
         if (window.innerWidth <= 768) {
             // Let mobile CSS position Ski cleanly above the mobile bottom navigation bar
@@ -915,6 +970,7 @@
             container.style.top = '';
             container.style.right = '';
             container.style.bottom = '';
+            syncBubbleSide();
             return;
         }
         const sphereSize = 64;
@@ -925,6 +981,7 @@
         container.style.bottom = 'auto';
         container.style.left = maxW + 'px';
         container.style.top = (maxH - 12) + 'px';
+        syncBubbleSide();
     }
 
     // Initialize explicit position on load
@@ -1113,14 +1170,17 @@
         let newLeft = initialLeft + deltaX;
         let newTop = initialTop + deltaY;
 
-        const safeMinX = getSafeMinX();
-        newLeft = Math.max(safeMinX, Math.min(window.innerWidth - 76, newLeft));
-        newTop = Math.max(68, Math.min(window.innerHeight - 76, newTop));
+        const safeMinX = window.innerWidth <= 768 ? 10 : getSafeMinX();
+        const maxRightBound = window.innerWidth <= 768 ? (window.innerWidth - 60) : (window.innerWidth - 76);
+        const maxBottomBound = window.innerWidth <= 768 ? (window.innerHeight - 130) : (window.innerHeight - 76);
+        newLeft = Math.max(safeMinX, Math.min(maxRightBound, newLeft));
+        newTop = Math.max(64, Math.min(maxBottomBound, newTop));
 
         container.style.right = 'auto';
         container.style.bottom = 'auto';
         container.style.left = newLeft + 'px';
         container.style.top = newTop + 'px';
+        syncBubbleSide();
     }
 
     function endDrag(e) {
@@ -1133,13 +1193,15 @@
         document.removeEventListener('touchend', endDrag);
 
         if (!hasMoved) {
+            syncBubbleSide();
             toggleSkiPopup();
         } else {
-            const safeMinX = getSafeMinX();
+            const safeMinX = window.innerWidth <= 768 ? 10 : getSafeMinX();
             let curLeft = parseInt(container.style.left || '0', 10);
             if (curLeft < safeMinX) {
                 container.style.left = safeMinX + 'px';
             }
+            syncBubbleSide();
         }
     }
 

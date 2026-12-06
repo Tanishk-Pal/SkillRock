@@ -816,6 +816,9 @@
             <!-- SKILLROCK SIX-MODULE EDUCATIONAL ARCHITECTURE -->
             <!-- ========================================================== -->
 
+            <!-- Mobile Curriculum Slot: moves Topic-Wise Video Curriculum right below player on phones -->
+            <div id="mobileCurriculumAnchor"></div>
+
             <!-- Module Navigation Bar (Sticky Responsive Tabs) -->
             <div class="course-module-tabs-wrapper" id="courseModuleTabsWrapper" style="margin-bottom: 24px;">
                 <div class="course-module-tabs-bar" role="tablist">
@@ -891,8 +894,8 @@
                         </div>
                     </div>
 
-                    <!-- Chapters Playlist (Clickable Video Navigation) -->
-                    {% if modules_data and modules_data.chapters %}
+                    <!-- Chapters Playlist (Shown for single-video courses; hidden when multiple Topic-Wise lessons exist) -->
+                    {% if modules_data and modules_data.chapters and (not course.lessons or course.lessons|length <= 1) %}
                     <div style="margin-bottom: 24px;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                             <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 0; display: flex; align-items: center; gap: 8px;">
@@ -1472,6 +1475,7 @@
 
         <div class="course-sidebar-column" style="display: flex; flex-direction: column; gap: 20px; min-width: 0;">
 
+            <div id="desktopCurriculumAnchor" style="width: 100%;">
             {% set curriculum_lessons = course.effective_lessons %}
             {% set can_stream_lessons = current_user.is_authenticated and verify_student_unlock(current_user, 'course', course.id) %}
             {% if curriculum_lessons and (course.lessons|length > 0 or course.intro_embed_url) %}
@@ -1502,7 +1506,7 @@
                 </div>
                 {% endif %}
 
-                <div style="max-height: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;">
+                <div class="curriculum-lessons-scroll" style="max-height: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;">
                     {% for topic_group in curriculum_lessons | groupby('topic') %}
                     <div style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; flex-shrink: 0;">
                         <div style="padding: 8px 12px; background: rgba(99, 102, 241, 0.08); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 8px;">
@@ -1549,6 +1553,7 @@
                 </div>
             </div>
             {% endif %}
+            </div>
 
             <div class="card course-action-card" id="desktopCourseActionCard" style="padding: 24px; border-radius: 14px;">
 
@@ -3282,6 +3287,24 @@
 {% endif %}
 
 <script>
+(function initResponsiveCurriculumPlacement() {
+    function syncCurriculumPlacement() {
+        const playlist = document.getElementById("courseCurriculumPlaylist");
+        const mobileAnchor = document.getElementById("mobileCurriculumAnchor");
+        const desktopAnchor = document.getElementById("desktopCurriculumAnchor");
+        if (!playlist || !mobileAnchor || !desktopAnchor) return;
+        const target = window.innerWidth <= 1024 ? mobileAnchor : desktopAnchor;
+        if (playlist.parentElement !== target) {
+            target.appendChild(playlist);
+        }
+    }
+    syncCurriculumPlacement();
+    window.addEventListener("resize", syncCurriculumPlacement, { passive: true });
+    window.addEventListener("skillrock:before-navigate", function() {
+        window.removeEventListener("resize", syncCurriculumPlacement);
+    }, { once: true });
+})();
+
 function toggleFoldSection(bodyId, chevronId, promptId) {
     const body = document.getElementById(bodyId);
     const chevron = document.getElementById(chevronId);
@@ -3616,6 +3639,17 @@ function speakEnglish(text) {
         padding: 8px 12px;
         min-height: 40px;
         font-size: 0.8rem;
+    }
+    .course-curriculum-sidebar-card {
+        padding: 14px !important;
+        margin-bottom: 16px;
+    }
+    .course-curriculum-sidebar-card .curriculum-lessons-scroll {
+        max-height: 300px !important;
+    }
+    .course-curriculum-sidebar-card .lesson-item-btn {
+        min-height: 46px;
+        padding: 10px 12px !important;
     }
     .skillrock-player-frame:has(.skillrock-restricted-player-preview) {
         aspect-ratio: auto !important;
