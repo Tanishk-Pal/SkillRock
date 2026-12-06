@@ -70,15 +70,14 @@
         border-radius: 9999px;
         font-size: 0.86rem;
         font-weight: 600;
-        background: rgba(255, 255, 255, 0.05);
+        background: rgba(15, 23, 42, 0.72);
         border: 1.5px solid rgba(255, 255, 255, 0.12);
         color: #94A3B8;
         cursor: pointer;
-        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
         white-space: nowrap;
         text-decoration: none;
         user-select: none;
-        backdrop-filter: blur(8px);
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
     }
 
@@ -125,16 +124,14 @@
         margin-bottom: 24px;
         flex-wrap: wrap;
         gap: 12px;
-        backdrop-filter: blur(8px);
     }
 
     .course-filter-card {
         padding: 18px 22px;
         margin-bottom: 28px;
         border-radius: 16px;
-        background: rgba(15, 23, 42, 0.75);
+        background: rgba(15, 23, 42, 0.88);
         border: 1px solid rgba(255, 255, 255, 0.1);
-        backdrop-filter: blur(12px);
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
     }
 
@@ -145,8 +142,7 @@
         overflow: hidden;
         border: 1px solid rgba(255, 255, 255, 0.08);
         border-radius: 16px;
-        background: rgba(15, 23, 42, 0.75);
-        backdrop-filter: blur(8px);
+        background: rgba(15, 23, 42, 0.88);
         transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease;
         padding: 0;
         height: 100%;
@@ -684,8 +680,12 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     }
 
+    let filterDebounceTimer = null;
     if (searchInput) {
-        searchInput.addEventListener("input", applyFilters);
+        searchInput.addEventListener("input", function() {
+            clearTimeout(filterDebounceTimer);
+            filterDebounceTimer = setTimeout(applyFilters, 150);
+        });
     }
     if (languageSelect) {
         languageSelect.addEventListener("change", applyFilters);

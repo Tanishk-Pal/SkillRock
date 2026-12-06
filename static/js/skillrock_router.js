@@ -14,8 +14,20 @@
 
     // In-memory LRU Page Cache
     const pageCache = new Map();
-    const MAX_CACHE_ENTRIES = 35;
+    const MAX_CACHE_ENTRIES = 12;
     const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+    const FETCH_TIMEOUT_MS = 12000;
+
+    function isDynamicNoCachePath(pathname) {
+        return (
+            pathname.startsWith('/learning/courses/') ||
+            pathname.startsWith('/learning/my-learning') ||
+            pathname.startsWith('/learning/assignment') ||
+            pathname.startsWith('/learning/quiz') ||
+            pathname.startsWith('/learning/submit') ||
+            pathname.startsWith('/chat')
+        );
+    }
 
     // Active in-flight fetch controller and prefetch deduplication set
     let currentAbortController = null;
@@ -406,12 +418,6 @@
                 }, 120);
             }, { passive: true });
 
-            // High-priority touchstart / pointerdown prefetch for mobile (starts download 120-200ms before touch release!)
-            document.addEventListener('pointerdown', (e) => {
-                const link = e.target.closest('a');
-                if (link) this.prefetchLink(link);
-            }, { passive: true });
-
             // Handle browser back and forward
             window.addEventListener('popstate', (e) => this.handlePopState(e));
 
@@ -515,6 +521,9 @@
                     path.startsWith('/teacher/exam') ||
                     path.startsWith('/api/') ||
                     path.startsWith('/static/') ||
+                    path.endsWith('/start') ||
+                    path.endsWith('/enrol') ||
+                    path.includes('/submit') ||
                     path.includes('/certificate') ||
                     path.includes('/verify')
                 ) {
@@ -571,8 +580,9 @@
             // 3. Start top progress bar
             ProgressBar.start();
 
-            // 4. Check in-memory page cache (0ms instant swap if found!)
-            const cached = pageCache.get(cleanUrl);
+            // 4. Check in-memory page cache (skip cache for dynamic progress/auth/enrollment routes)
+            const skipCachedRead = isDynamicNoCachePath(urlObj.pathname);
+            const cached = !skipCachedRead ? pageCache.get(cleanUrl) : null;
             const now = Date.now();
 
             if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
@@ -591,11 +601,15 @@
                 window.scrollTo({ top: 0, behavior: 'instant' });
             }
 
-            // 6. Fetch target page HTML asynchronously
+            // 6. Fetch target page HTML asynchronously with timeout guard
             if (currentAbortController) {
-                currentAbortController.abort();
+                currentAbortController.abort('superseded');
             }
-            currentAbortController = new AbortController();
+            const fetchController = new AbortController();
+            currentAbortController = fetchController;
+            const timeoutHandle = setTimeout(() => {
+                fetchController.abort('timeout');
+            }, FETCH_TIMEOUT_MS);
 
             try {
                 const resp = await fetch(targetUrl, {
@@ -603,8 +617,9 @@
                         'X-Requested-With': 'SkillRock-SPA',
                         'Accept': 'text/html,application/xhtml+xml'
                     },
-                    signal: currentAbortController.signal
+                    signal: fetchController.signal
                 });
+                clearTimeout(timeoutHandle);
 
                 // If redirected (e.g. to login), follow naturally
                 if (resp.redirected && resp.url) {
@@ -622,28 +637,34 @@
                 const doc = new DOMParser().parseFromString(htmlText, 'text/html');
                 const title = doc.querySelector('title') ? doc.querySelector('title').innerText : document.title;
 
-                // Cache page
-                this.addToCache(cleanUrl, htmlText, title);
+                // Cache read-only/catalog pages
+                if (!skipCachedRead) {
+                    this.addToCache(cleanUrl, htmlText, title);
+                }
 
-                // Render page content
-                this.renderPage(htmlText, title, targetUrl);
+                // Render page content reusing parsed Document
+                await this.renderPage(htmlText, title, targetUrl, doc);
                 ProgressBar.finish();
 
             } catch (err) {
-                if (err.name === 'AbortError') return;
+                clearTimeout(timeoutHandle);
+                if (err === 'superseded' || (err && err.name === 'AbortError' && fetchController.signal.reason === 'superseded')) {
+                    return;
+                }
                 console.warn('[SkillRockRouter] Client navigation error, falling back to full reload:', err);
+                ProgressBar.finish();
                 window.location.href = targetUrl;
             }
         },
 
-        async renderPage(fullHtml, title, url) {
+        async renderPage(fullHtml, title, url, preParsedDoc = null) {
             window.dispatchEvent(new CustomEvent('skillrock:before-navigate', {
                 detail: { fromUrl: window.location.href, toUrl: url }
             }));
 
             document.title = title;
 
-            const doc = new DOMParser().parseFromString(fullHtml, 'text/html');
+            const doc = preParsedDoc || new DOMParser().parseFromString(fullHtml, 'text/html');
             const newContent = doc.getElementById('livePageContent');
             const targetContainer = document.getElementById('livePageContent');
 
@@ -733,8 +754,14 @@
 
                     const src = oldScript.getAttribute('src');
                     if (src) {
-                        if (src.includes('youtube.com/iframe_api') && window.YT && window.YT.Player) {
-                            continue;
+                        if (src.includes('youtube.com/iframe_api')) {
+                            if (window.YT && window.YT.Player) {
+                                continue;
+                            }
+                            if (window.YT && !window.YT.Player) {
+                                // API bootstrapper already injected; let course script wait for YT.Player
+                                continue;
+                            }
                         }
                         await new Promise((resolve) => {
                             const newScript = document.createElement('script');
@@ -826,6 +853,8 @@
             const url = new URL(link.href, window.location.origin);
             const cleanUrl = url.pathname + url.search;
 
+            if (isDynamicNoCachePath(url.pathname)) return;
+
             // Skip current page, active in-flight fetches, and cached entries
             if (cleanUrl === (window.location.pathname + window.location.search)) return;
             if (inFlightPrefetches.has(cleanUrl)) return;
@@ -900,6 +929,22 @@
         handleFormSubmit(e) {
             // When user submits a form (e.g. login, enroll, rating, profile update),
             // invalidate page cache so fresh data is loaded on subsequent views.
+            pageCache.clear();
+        },
+
+        invalidateCache(urlPrefix) {
+            if (!urlPrefix) {
+                pageCache.clear();
+                return;
+            }
+            for (const key of Array.from(pageCache.keys())) {
+                if (key.startsWith(urlPrefix)) {
+                    pageCache.delete(key);
+                }
+            }
+        },
+
+        clearCache() {
             pageCache.clear();
         }
     };

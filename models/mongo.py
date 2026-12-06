@@ -27,19 +27,57 @@ logger = logging.getLogger(__name__)
 _mongo_client = None
 _db = None
 
+
+def _is_testing_mode():
+    if os.getenv("TESTING", "").strip().lower() in ("true", "1", "yes"):
+        return True
+    try:
+        from config import Config
+        if bool(getattr(Config, "TESTING", False)):
+            return True
+    except Exception:
+        pass
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context() and bool(current_app.config.get("TESTING")):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def get_db():
     """
     Initializes and returns the MongoDB database.
+    When TESTING is enabled, strictly returns an isolated mongomock database.
     If MONGODB_URI is configured and reachable, connects to MongoDB.
     Otherwise, falls back to mongomock for local testing.
     """
     global _mongo_client, _db
+    testing_mode = _is_testing_mode()
     if _db is not None:
-        return _db
+        if (
+            testing_mode
+            and _mongo_client is not None
+            and not type(_mongo_client).__module__.startswith("mongomock")
+        ):
+            _mongo_client = None
+            _db = None
+        else:
+            return _db
 
     from config import Config
-    uri = Config.MONGODB_URI
     db_name = Config.MONGODB_DB_NAME or "skillswap_campus"
+
+    if testing_mode:
+        import mongomock
+        logger.info("[MONGODB TESTING] Using isolated mongomock in-memory database.")
+        _mongo_client = mongomock.MongoClient()
+        _db = _mongo_client[db_name]
+        init_indexes(_db)
+        return _db
+
+    uri = Config.MONGODB_URI
 
     if uri and "YOUR_MONGODB" not in uri:
         try:
@@ -70,104 +108,119 @@ def get_db():
         init_indexes(_db)
         return _db
 
+
+def _safe_create_index(collection, keys, **kwargs):
+    try:
+        collection.create_index(keys, **kwargs)
+    except Exception as e:
+        logger.debug(f"Index creation note on {getattr(collection, 'name', collection)}: {e}")
+
+
 def init_indexes(db):
     """Creates proper MongoDB indexes and enforces uniqueness."""
-    try:
-        # Users
-        db.users.create_index("email", unique=True)
-        db.users.create_index("google_id", sparse=True)
+    # Users
+    _safe_create_index(db.users, "email", unique=True)
+    _safe_create_index(db.users, "google_id", sparse=True)
+    _safe_create_index(db.users, [("created_at", -1)])
 
-        # Skills
-        db.skills.create_index("name", unique=True)
+    # Skills
+    _safe_create_index(db.skills, "name", unique=True)
 
-        # Swap Requests
-        db.swap_requests.create_index([("sender_id", 1), ("receiver_id", 1), ("status", 1)])
-        db.swap_requests.create_index([("receiver_id", 1), ("status", 1)])
-        db.swap_requests.create_index("receiver_id")
-        db.swap_requests.create_index("sender_id")
+    # Swap Requests
+    _safe_create_index(db.swap_requests, [("sender_id", 1), ("receiver_id", 1), ("status", 1)])
+    _safe_create_index(db.swap_requests, [("receiver_id", 1), ("status", 1)])
+    _safe_create_index(db.swap_requests, "receiver_id")
+    _safe_create_index(db.swap_requests, "sender_id")
 
-        # Connections (unique pair of users)
-        db.connections.create_index([("user1_id", 1), ("user2_id", 1)], unique=True)
+    # Connections (unique pair of users)
+    _safe_create_index(db.connections, [("user1_id", 1), ("user2_id", 1)], unique=True)
 
-        # Sessions
-        db.sessions.create_index("connection_id")
-        db.sessions.create_index("teacher_id")
-        db.sessions.create_index("learner_id")
-        db.sessions.create_index("scheduled_date")
-        db.sessions.create_index("calendar_event_id", sparse=True)
+    # Sessions
+    _safe_create_index(db.sessions, "connection_id")
+    _safe_create_index(db.sessions, "teacher_id")
+    _safe_create_index(db.sessions, "learner_id")
+    _safe_create_index(db.sessions, "scheduled_date")
+    _safe_create_index(db.sessions, "calendar_event_id", sparse=True)
 
-        # Ratings (single rating per session per reviewer)
-        db.ratings.create_index([("session_id", 1), ("reviewer_id", 1)], unique=True)
+    # Ratings (single rating per session per reviewer)
+    _safe_create_index(db.ratings, [("session_id", 1), ("reviewer_id", 1)], unique=True)
 
-        # Badges
-        db.badges.create_index("slug", unique=True)
+    # Badges
+    _safe_create_index(db.badges, "slug", unique=True)
 
-        # Messages (direct chat)
-        db.messages.create_index([("sender_id", 1), ("receiver_id", 1), ("created_at", 1)])
-        db.messages.create_index([("receiver_id", 1), ("is_read", 1)])
+    # Messages (direct chat)
+    _safe_create_index(db.messages, [("sender_id", 1), ("receiver_id", 1), ("created_at", 1)])
+    _safe_create_index(db.messages, [("receiver_id", 1), ("sender_id", 1), ("created_at", -1)])
+    _safe_create_index(db.messages, [("receiver_id", 1), ("is_read", 1)])
+    _safe_create_index(db.messages, [("created_at", -1)])
 
-        # Courses & Learning Platform
-        db.courses.create_index("slug", unique=True)
-        db.courses.create_index("category")
-        db.courses.create_index("is_published")
-        db.courses.create_index([("is_published", 1), ("category", 1)])
+    # Notifications
+    _safe_create_index(db.notifications, [("recipient_id", 1), ("is_read", 1), ("created_at", -1)])
+    _safe_create_index(db.notifications, [("recipient_id", 1), ("created_at", -1)])
 
-        # Assignments
-        db.assignments.create_index("course_id")
+    # Courses & Learning Platform
+    _safe_create_index(db.courses, "slug", unique=True)
+    _safe_create_index(db.courses, "category")
+    _safe_create_index(db.courses, "is_published")
+    _safe_create_index(db.courses, [("is_published", 1), ("category", 1)])
 
-        # Enrollments (unique student per course)
-        db.enrollments.create_index([("user_id", 1), ("course_id", 1)], unique=True)
-        db.enrollments.create_index("user_id")
-        db.enrollments.create_index([("user_id", 1), ("status", 1)])
+    # Assignments
+    _safe_create_index(db.assignments, "course_id")
+    _safe_create_index(db.assignments, [("course_id", 1), ("step_number", 1)])
 
-        # Submissions
-        db.submissions.create_index([("user_id", 1), ("assignment_id", 1)])
-        db.submissions.create_index("status")
-        db.submissions.create_index("created_at")
+    # Enrollments (unique student per course)
+    _safe_create_index(db.enrollments, [("user_id", 1), ("course_id", 1)], unique=True)
+    _safe_create_index(db.enrollments, "user_id")
+    _safe_create_index(db.enrollments, [("user_id", 1), ("status", 1)])
 
-        # Reviews
-        db.reviews.create_index("submission_id")
+    # Submissions
+    _safe_create_index(db.submissions, [("user_id", 1), ("assignment_id", 1)])
+    _safe_create_index(db.submissions, [("user_id", 1), ("course_id", 1), ("step_number", 1)])
+    _safe_create_index(db.submissions, [("user_id", 1), ("created_at", -1)])
+    _safe_create_index(db.submissions, "status")
+    _safe_create_index(db.submissions, "created_at")
 
-        # Certificates (tamper-proof uniqueness)
-        db.certificates.create_index("certificate_id", unique=True)
-        db.certificates.create_index([("user_id", 1), ("course_id", 1)], unique=True)
+    # Reviews
+    _safe_create_index(db.reviews, "submission_id")
 
-        # Platform Settings
-        db.platform_settings.create_index("key", unique=True)
+    # Certificates (tamper-proof uniqueness)
+    _safe_create_index(db.certificates, "certificate_id", unique=True)
+    _safe_create_index(db.certificates, [("user_id", 1), ("course_id", 1)], unique=True)
 
-        # Payments & Dynamic UPI Access Control
-        db.payments.create_index("utr_number", unique=True, sparse=True)
-        db.payments.create_index("payment_id", unique=True, sparse=True)
-        db.payments.create_index("status")
-        db.payments.create_index([("user_id", 1), ("item_type", 1), ("item_id", 1)])
-        db.payments.create_index([("status", 1), ("created_at", -1)])
+    # Platform Settings
+    _safe_create_index(db.platform_settings, "key", unique=True)
 
-        # Student User Access (One authoritative access record per user per item)
-        db.user_access.create_index([("user_id", 1), ("item_type", 1), ("item_id", 1)], unique=True)
-        db.user_access.create_index([("user_id", 1), ("is_active", 1)])
+    # Payments & Dynamic UPI Access Control
+    _safe_create_index(db.payments, "utr_number", unique=True, sparse=True)
+    _safe_create_index(db.payments, "payment_id", unique=True, sparse=True)
+    _safe_create_index(db.payments, "status")
+    _safe_create_index(db.payments, [("user_id", 1), ("item_type", 1), ("item_id", 1)])
+    _safe_create_index(db.payments, [("status", 1), ("created_at", -1)])
 
-        # Monthly Challenges & 100% Refund System
-        db.challenges.create_index("slug", unique=True)
-        db.challenges.create_index("is_active")
-        db.challenge_enrollments.create_index([("user_id", 1), ("challenge_id", 1)], unique=True)
-        db.challenge_enrollments.create_index("user_id")
-        db.challenge_refund_claims.create_index("enrollment_id", unique=True)
-        db.challenge_refund_claims.create_index("user_id")
-        db.challenge_refund_claims.create_index("status")
-        db.challenge_submissions.create_index([("user_id", 1), ("challenge_id", 1)])
+    # Student User Access (One authoritative access record per user per item)
+    _safe_create_index(db.user_access, [("user_id", 1), ("item_type", 1), ("item_id", 1)], unique=True)
+    _safe_create_index(db.user_access, [("user_id", 1), ("is_active", 1)])
 
-        # College Academic Assessment System
-        db.academic_subjects.create_index("code", unique=True, sparse=True)
-        db.academic_subjects.create_index([("year", 1), ("is_active", 1)])
-        db.college_assessments.create_index("slug", unique=True)
-        db.college_assessments.create_index([("academic_year", 1), ("status", 1)])
-        db.college_assessments.create_index("subject_id")
-        db.college_assessments.create_index("teacher_id")
-        db.academic_questions.create_index([("subject_id", 1), ("question_type", 1)])
-        db.college_assessment_attempts.create_index([("user_id", 1), ("assessment_id", 1)])
-        db.college_assessment_attempts.create_index([("assessment_id", 1), ("status", 1)])
-    except Exception as e:
-        logger.debug(f"Index creation note: {e}")
+    # Monthly Challenges & 100% Refund System
+    _safe_create_index(db.challenges, "slug", unique=True)
+    _safe_create_index(db.challenges, "is_active")
+    _safe_create_index(db.challenge_enrollments, [("user_id", 1), ("challenge_id", 1)], unique=True)
+    _safe_create_index(db.challenge_enrollments, "user_id")
+    _safe_create_index(db.challenge_refund_claims, "enrollment_id", unique=True)
+    _safe_create_index(db.challenge_refund_claims, "user_id")
+    _safe_create_index(db.challenge_refund_claims, "status")
+    _safe_create_index(db.challenge_submissions, [("user_id", 1), ("challenge_id", 1)])
+
+    # College Academic Assessment System
+    _safe_create_index(db.academic_subjects, "code", unique=True, sparse=True)
+    _safe_create_index(db.academic_subjects, [("year", 1), ("is_active", 1)])
+    _safe_create_index(db.college_assessments, "slug", unique=True)
+    _safe_create_index(db.college_assessments, [("academic_year", 1), ("status", 1)])
+    _safe_create_index(db.college_assessments, "subject_id")
+    _safe_create_index(db.college_assessments, "teacher_id")
+    _safe_create_index(db.academic_questions, [("subject_id", 1), ("question_type", 1)])
+    _safe_create_index(db.college_assessment_attempts, [("user_id", 1), ("assessment_id", 1)])
+    _safe_create_index(db.college_assessment_attempts, [("assessment_id", 1), ("status", 1)])
 
 
 def _to_obj_id(val):
@@ -812,6 +865,32 @@ class User(UserMixin):
         return user_obj
 
     @classmethod
+    def get_by_ids(cls, user_ids, projection=None):
+        """Batch-fetches users by IDs (supports ObjectId and string IDs) keyed by str(_id)."""
+        if not user_ids:
+            return {}
+        lookup_ids = []
+        seen = set()
+        for uid in user_ids:
+            if not uid:
+                continue
+            uid_str = str(uid).strip()
+            if not uid_str:
+                continue
+            oid = _to_obj_id(uid_str)
+            if oid is not None and oid not in seen:
+                seen.add(oid)
+                lookup_ids.append(oid)
+            if uid_str not in seen:
+                seen.add(uid_str)
+                lookup_ids.append(uid_str)
+        if not lookup_ids:
+            return {}
+        db = get_db()
+        docs = db[cls.collection_name].find({"_id": {"$in": lookup_ids}}, projection)
+        return {str(doc["_id"]): cls(doc) for doc in docs if doc.get("_id") is not None}
+
+    @classmethod
     def get_by_email(cls, email):
         if not email:
             return None
@@ -838,9 +917,12 @@ class User(UserMixin):
         return cls(doc) if doc else None
 
     @classmethod
-    def find_all(cls, query=None, limit=None):
+    def find_all(cls, query=None, limit=None, projection=None, sort=None):
         db = get_db()
-        cursor = db[cls.collection_name].find(query or {}).sort("created_at", -1)
+        sort_spec = sort if sort is not None else [("created_at", -1)]
+        cursor = db[cls.collection_name].find(query or {}, projection)
+        if sort_spec:
+            cursor = cursor.sort(sort_spec)
         if limit:
             cursor = cursor.limit(limit)
         return [cls(doc) for doc in cursor]
@@ -1690,18 +1772,27 @@ def extract_youtube_id(url):
     if not url:
         return ""
     url = str(url).strip()
+    if not url:
+        return ""
+
+    # 1. Raw 11-char video ID
+    if re.fullmatch(r"[0-9A-Za-z_-]{11}", url):
+        return url if url != "videoseries" else ""
+
+    # 2. Extract video ID first (even when &list= is present)
+    m = re.search(
+        r"(?:(?:^|[?&])v=|/embed/|/v/|youtu\.be/|/shorts/|/live/)([0-9A-Za-z_-]{11})(?=[&#?/]|$)",
+        url,
+    )
+    if m and m.group(1) != "videoseries":
+        return m.group(1)
+
+    # 3. Pure playlist URL (only when no video ID is present)
     if "list=" in url:
-        match = re.search(r"list=([a-zA-Z0-9_-]+)", url)
+        match = re.search(r"(?:^|[?&])list=([a-zA-Z0-9_-]+)", url)
         if match:
             return "playlist:" + match.group(1)
-    patterns = [
-        r"(?:v=|\/embed\/|\/v\/|youtu\.be\/|\/shorts\/)([0-9A-Za-z_-]{11})(?:\&|\?|$)",
-        r"^([0-9A-Za-z_-]{11})$"
-    ]
-    for pattern in patterns:
-        m = re.search(pattern, url)
-        if m:
-            return m.group(1)
+
     return ""
 
 

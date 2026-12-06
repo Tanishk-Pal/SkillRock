@@ -6,7 +6,15 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
+_TRUTHY_VALUES = ("true", "1", "yes")
+_IS_TESTING_ENV = os.getenv("TESTING", "").strip().lower() in _TRUTHY_VALUES
+if _IS_TESTING_ENV:
+    os.environ["MONGODB_URI"] = ""
+
 class Config:
+    # Testing / Isolation Flag
+    TESTING = _IS_TESTING_ENV
+
     # Production & Deployment Detection
     is_render = bool(os.getenv("RENDER") or os.getenv("IS_RENDER"))
     is_prod = os.getenv("FLASK_ENV", "development").lower() == "production" or is_render
@@ -17,7 +25,7 @@ class Config:
     DEBUG = False if is_prod else (os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "yes"))
 
     # MongoDB Configuration (Connected to MongoDB Atlas)
-    MONGODB_URI = os.getenv("MONGODB_URI", "").strip()
+    MONGODB_URI = "" if TESTING else os.getenv("MONGODB_URI", "").strip()
     MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "skillswap_campus").strip()
 
     # Domain & Canonical URL Configuration (Defaulting to https://skillrock.in)

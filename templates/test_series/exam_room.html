@@ -27,13 +27,19 @@
             --exam-border: rgba(255,255,255,0.08);
             --exam-primary: #818CF8;
         }
-        body {
+        html, body {
             background: var(--exam-bg);
             color: var(--exam-text);
             font-family: 'Plus Jakarta Sans', sans-serif;
             margin: 0;
             padding: 0;
+            max-width: 100%;
+            overflow-x: clip;
             user-select: none;
+        }
+        input, textarea, select {
+            user-select: text;
+            -webkit-user-select: text;
         }
         .exam-header {
             position: sticky;
@@ -45,6 +51,8 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
             box-shadow: 0 4px 12px rgba(0,0,0,0.04);
         }
         .timer-badge {
@@ -81,9 +89,40 @@
         @media (max-width: 900px) {
             .exam-layout {
                 grid-template-columns: 1fr;
+                margin: 14px auto;
+                padding: 0 12px;
+                gap: 14px;
             }
             .palette-sidebar {
                 order: 2;
+            }
+        }
+        @media (max-width: 768px) {
+            .exam-header {
+                padding: 10px 12px;
+                gap: 8px;
+            }
+            .exam-header > div:first-child {
+                flex: 1 1 100%;
+                min-width: 0;
+            }
+            .exam-header > div:last-child {
+                width: 100%;
+                justify-content: space-between;
+                gap: 8px;
+            }
+            .timer-badge {
+                font-size: 0.95rem;
+                padding: 6px 10px;
+                gap: 6px;
+            }
+            .question-card {
+                padding: 16px;
+                min-height: auto;
+                border-radius: 14px;
+            }
+            .pal-btn {
+                min-height: 42px;
             }
         }
         .question-card {
@@ -686,7 +725,14 @@
         }
 
         function executeFinalSubmit() {
+            if (isSubmitting) return;
             isSubmitting = true;
+            const confirmBox = document.getElementById("confirmSubmitModalBox");
+            const modalSubmitBtn = confirmBox ? confirmBox.querySelector(".btn-primary") : null;
+            if (modalSubmitBtn) {
+                modalSubmitBtn.disabled = true;
+                modalSubmitBtn.innerText = "Submitting...";
+            }
             closeSubmitModal();
             const btn = document.querySelector(".exam-header button");
             if (btn) {
@@ -704,6 +750,9 @@
                 if (data.redirect_url) {
                     window.location.href = data.redirect_url;
                 } else if (data.error) {
+                    isSubmitting = false;
+                    if (modalSubmitBtn) { modalSubmitBtn.disabled = false; modalSubmitBtn.innerText = "Submit Now"; }
+                    if (btn) { btn.disabled = false; btn.innerText = "Submit Test"; }
                     alert(data.error);
                 }
             })

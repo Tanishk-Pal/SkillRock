@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{{ assessment.title }} — SkillRock College Examination</title>
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='img/icon-192.png') }}">
@@ -20,14 +20,20 @@
             --exam-border: rgba(255,255,255,0.08);
             --exam-primary: #818CF8;
         }
-        body {
+        html, body {
             background: var(--exam-bg);
             color: var(--exam-text);
             font-family: 'Plus Jakarta Sans', sans-serif;
             margin: 0;
             padding: 0;
+            max-width: 100%;
+            overflow-x: clip;
             user-select: none;
             -webkit-user-select: none;
+        }
+        input, textarea, select {
+            user-select: text;
+            -webkit-user-select: text;
         }
         .exam-header {
             position: sticky;
@@ -39,7 +45,32 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
             box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        }
+        .exam-header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+            flex: 1 1 240px;
+        }
+        .exam-header-title {
+            font-size: 0.85rem;
+            color: #94A3B8;
+            border-left: 1px solid rgba(255,255,255,0.15);
+            padding-left: 12px;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .exam-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-shrink: 0;
         }
         .timer-badge {
             display: inline-flex;
@@ -75,9 +106,62 @@
         @media (max-width: 900px) {
             .exam-layout {
                 grid-template-columns: 1fr;
+                margin: 14px auto;
+                padding: 0 12px;
+                gap: 14px;
             }
             .palette-sidebar {
                 order: 2;
+            }
+        }
+        @media (max-width: 768px) {
+            .exam-header {
+                padding: 10px 12px;
+                gap: 8px;
+            }
+            .exam-header-left {
+                flex: 1 1 100%;
+                gap: 8px;
+            }
+            .exam-header-brand-text {
+                font-size: 0.95rem !important;
+            }
+            .exam-header-title {
+                font-size: 0.76rem;
+                padding-left: 8px;
+            }
+            .exam-header-actions {
+                width: 100%;
+                justify-content: space-between;
+                gap: 8px;
+            }
+            .timer-badge {
+                font-size: 0.95rem;
+                padding: 6px 10px;
+                gap: 6px;
+            }
+            .question-card {
+                padding: 16px;
+                min-height: auto;
+                border-radius: 14px;
+            }
+            .exam-bottom-nav {
+                flex-direction: column;
+                align-items: stretch !important;
+            }
+            .exam-nav-pair {
+                width: 100%;
+                display: grid !important;
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+            .exam-bottom-nav .btn {
+                min-height: 44px;
+                justify-content: center;
+            }
+            .pal-btn {
+                width: 100%;
+                min-height: 42px;
             }
         }
         .question-card {
@@ -168,17 +252,17 @@
 
     <!-- Header with Breadcrumb & Authoritative Server Countdown -->
     <header class="exam-header">
-        <div style="display: flex; align-items: center; gap: 14px;">
-            <div style="font-weight: 800; font-size: 1.15rem; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+        <div class="exam-header-left">
+            <div style="font-weight: 800; font-size: 1.15rem; color: #FFFFFF; display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
                 <i data-lucide="shield-check" style="color: #6366F1; width: 22px; height: 22px;"></i>
-                <span>SkillRock Academic Portal</span>
+                <span class="exam-header-brand-text">SkillRock Academic Portal</span>
             </div>
-            <div style="font-size: 0.85rem; color: #94A3B8; border-left: 1px solid rgba(255,255,255,0.15); padding-left: 14px;">
+            <div class="exam-header-title" title="{{ assessment.subject_name }} ({{ assessment.subject_code }}) • {{ assessment.title }}">
                 {{ assessment.subject_name }} ({{ assessment.subject_code }}) &bull; {{ assessment.title }}
             </div>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 16px;">
+        <div class="exam-header-actions">
             <div id="saveStatus" style="font-size: 0.78rem; color: #10B981; display: flex; align-items: center; gap: 6px;">
                 <i data-lucide="cloud" style="width: 14px; height: 14px;"></i>
                 <span>Autosaved</span>
@@ -189,7 +273,7 @@
                 <span id="examTimerText">--:--</span>
             </div>
 
-            <button type="button" class="btn btn-primary" onclick="confirmSubmission()" style="font-weight: 700; background: #10B981; border: none; padding: 8px 18px; border-radius: 8px;">
+            <button type="button" id="headerSubmitBtn" class="btn btn-primary" onclick="confirmSubmission()" style="font-weight: 700; background: #10B981; border: none; padding: 8px 16px; min-height: 40px; border-radius: 8px; flex-shrink: 0;">
                 Submit Exam
             </button>
         </div>
@@ -225,17 +309,17 @@
             </div>
 
             <!-- Bottom Navigation Controls -->
-            <div style="display: flex; justify-content: space-between; align-items: center; pt-4; border-top: 1px solid var(--exam-border); padding-top: 18px; flex-wrap: wrap; gap: 10px;">
-                <button type="button" class="btn btn-secondary" id="markReviewBtn" onclick="toggleMarkReview()" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.84rem;">
+            <div class="exam-bottom-nav" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--exam-border); padding-top: 18px; flex-wrap: wrap; gap: 10px;">
+                <button type="button" class="btn btn-secondary" id="markReviewBtn" onclick="toggleMarkReview()" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.84rem; min-height: 44px;">
                     <i data-lucide="bookmark" style="width: 14px; height: 14px;"></i>
                     <span>Mark for Review</span>
                 </button>
 
-                <div style="display: flex; gap: 10px;">
-                    <button type="button" class="btn btn-secondary" id="prevBtn" onclick="navigateQuestion(-1)" style="font-weight: 600; font-size: 0.84rem;">
+                <div class="exam-nav-pair" style="display: flex; gap: 10px;">
+                    <button type="button" class="btn btn-secondary" id="prevBtn" onclick="navigateQuestion(-1)" style="font-weight: 600; font-size: 0.84rem; min-height: 44px;">
                         &larr; Previous
                     </button>
-                    <button type="button" class="btn btn-primary" id="nextBtn" onclick="navigateQuestion(1)" style="font-weight: 700; font-size: 0.84rem; background: #6366F1;">
+                    <button type="button" class="btn btn-primary" id="nextBtn" onclick="navigateQuestion(1)" style="font-weight: 700; font-size: 0.84rem; background: #6366F1; min-height: 44px;">
                         Save &amp; Next &rarr;
                     </button>
                 </div>
@@ -285,7 +369,7 @@
                 </div>
 
                 <!-- Anti-Cheat Status & Warnings -->
-                <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 14px;">
+                <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 12px; padding: 14px; margin-bottom: 16px;">
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                         <span style="font-size: 0.76rem; font-weight: 800; color: #F59E0B; text-transform: uppercase; display: flex; align-items: center; gap: 5px;">
                             <i data-lucide="shield-alert" style="width: 14px; height: 14px;"></i>
@@ -299,12 +383,18 @@
                         Do not navigate away, switch tabs, or exit fullscreen. Violations are logged and auto-cancel the test upon exceeding limit.
                     </p>
                 </div>
+
+                <!-- Always-Accessible Sidebar / Mobile Submit Exam CTA -->
+                <button type="button" id="paletteSubmitBtn" class="btn btn-primary" onclick="confirmSubmission()" style="width: 100%; min-height: 46px; font-weight: 800; background: #10B981; border: none; border-radius: 12px; justify-content: center; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
+                    <i data-lucide="send" style="width: 16px; height: 16px;"></i>
+                    <span>Finish &amp; Submit Exam</span>
+                </button>
             </div>
         </div>
     </main>
 
     <!-- Warning Modal for Integrity Events -->
-    <div id="integrityWarningModal" class="modal-overlay">
+    <div id="integrityWarningModal" class="modal-overlay" style="z-index: 1010;">
         <div class="modal-box" style="border: 2px solid #EF4444;">
             <div style="width: 54px; height: 54px; border-radius: 50%; background: rgba(239,68,68,0.15); color: #EF4444; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
                 <i data-lucide="alert-triangle" style="width: 26px; height: 26px;"></i>
@@ -325,18 +415,32 @@
     </div>
 
     <!-- Confirm Submission Modal -->
-    <div id="submitConfirmModal" class="modal-overlay">
+    <div id="submitConfirmModal" class="modal-overlay" style="z-index: 1020;">
         <div class="modal-box">
             <h3 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">
                 Submit Examination?
             </h3>
-            <p style="font-size: 0.88rem; color: #94A3B8; margin-bottom: 20px;">
+            <p style="font-size: 0.88rem; color: #94A3B8; margin-bottom: 16px;">
                 Are you sure you want to finalize your examination? Once submitted, your answers cannot be modified.
             </p>
-            <form method="POST" action="{{ url_for('teacher.student_submit_assessment', attempt_id=attempt.id) }}">
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px;">
+                <div>
+                    <div id="confirmAnsweredCount" style="font-size: 1.2rem; font-weight: 800; color: #10B981;">0</div>
+                    <div style="font-size: 0.72rem; color: #94A3B8;">Answered</div>
+                </div>
+                <div>
+                    <div id="confirmReviewCount" style="font-size: 1.2rem; font-weight: 800; color: #8B5CF6;">0</div>
+                    <div style="font-size: 0.72rem; color: #94A3B8;">Marked</div>
+                </div>
+                <div>
+                    <div id="confirmUnansweredCount" style="font-size: 1.2rem; font-weight: 800; color: #F59E0B;">0</div>
+                    <div style="font-size: 0.72rem; color: #94A3B8;">Unanswered</div>
+                </div>
+            </div>
+            <form id="teacherSubmitForm" method="POST" action="{{ url_for('teacher.student_submit_assessment', attempt_id=attempt.id) }}" onsubmit="event.preventDefault(); submitFinalExam();">
                 <div style="display: flex; gap: 12px;">
-                    <button type="button" class="btn btn-secondary" onclick="document.getElementById('submitConfirmModal').style.display='none';" style="flex: 1;">Cancel</button>
-                    <button type="submit" class="btn btn-primary" style="flex: 1; background: #10B981; font-weight: 800;">Confirm Submit</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeConfirmModal()" style="flex: 1; min-height: 44px; justify-content: center;">Cancel</button>
+                    <button type="button" id="confirmFinalSubmitBtn" onclick="submitFinalExam()" class="btn btn-primary" style="flex: 1; background: #10B981; border: none; font-weight: 800; min-height: 44px; justify-content: center;">Confirm Submit</button>
                 </div>
             </form>
         </div>
@@ -353,10 +457,53 @@
         let warningCount = {{ attempt.warning_count }};
         let isSubmitting = false;
 
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return "";
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function flushActiveQuestionInput() {
+            const q = QUESTIONS[currentIndex];
+            if (!q) return;
+            const codingEl = document.getElementById("codingTextarea");
+            const textEl = document.getElementById("textInput");
+            const activeValEl = codingEl || textEl;
+            if (activeValEl) {
+                if (!responses[q.id]) responses[q.id] = {};
+                responses[q.id].answer = activeValEl.value;
+            }
+        }
+
+        let inputAutosaveTimer = null;
+        function scheduleTextAutosave(questionId, value) {
+            if (!responses[questionId]) responses[questionId] = {};
+            responses[questionId].answer = value;
+            renderPalette();
+            clearTimeout(inputAutosaveTimer);
+            inputAutosaveTimer = setTimeout(() => {
+                saveAnswer(questionId, value);
+            }, 600);
+        }
+
         // 1. Initialize Authoritative Countdown Timer
         function initTimer() {
             const timerText = document.getElementById("examTimerText");
             const timerBadge = document.getElementById("examTimerBadge");
+
+            function renderClock() {
+                const mins = Math.max(0, Math.floor(remainingSeconds / 60));
+                const secs = Math.max(0, remainingSeconds % 60);
+                timerText.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+                if (remainingSeconds < 300) {
+                    timerBadge.classList.add("timer-warning");
+                }
+            }
+            renderClock();
 
             const interval = setInterval(() => {
                 if (remainingSeconds <= 0) {
@@ -367,28 +514,37 @@
                     return;
                 }
                 remainingSeconds--;
-                const mins = Math.floor(remainingSeconds / 60);
-                const secs = remainingSeconds % 60;
-                timerText.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-
-                if (remainingSeconds < 300) {
-                    timerBadge.classList.add("timer-warning");
-                }
+                renderClock();
             }, 1000);
         }
 
         // 2. Render Current Question
         function renderQuestion(index) {
-            currentIndex = index;
+            const optContainer = document.getElementById("optionsContainer");
+            const prevBtn = document.getElementById("prevBtn");
+            const nextBtn = document.getElementById("nextBtn");
+
+            if (!QUESTIONS || QUESTIONS.length === 0) {
+                document.getElementById("qText").innerText = "No questions configured in this assessment yet.";
+                if (optContainer) optContainer.innerHTML = "";
+                if (prevBtn) prevBtn.disabled = true;
+                if (nextBtn) {
+                    nextBtn.innerHTML = "Finish &amp; Submit Exam";
+                    nextBtn.style.background = "#10B981";
+                }
+                renderPalette();
+                return;
+            }
+
+            currentIndex = Math.max(0, Math.min(index, QUESTIONS.length - 1));
             const q = QUESTIONS[currentIndex];
             if (!q) return;
 
             document.getElementById("currentQNum").innerText = currentIndex + 1;
-            document.getElementById("qTypeBadge").innerText = q.question_type.toUpperCase();
+            document.getElementById("qTypeBadge").innerText = (q.question_type || "MCQ").toUpperCase();
             document.getElementById("qMarks").innerText = q.marks;
             document.getElementById("qText").innerText = q.question_text;
 
-            const optContainer = document.getElementById("optionsContainer");
             optContainer.innerHTML = "";
 
             const curResp = responses[q.id] || {};
@@ -400,8 +556,8 @@
                     const div = document.createElement("div");
                     div.className = "option-item" + (savedAns === opt.id ? " selected" : "");
                     div.innerHTML = `
-                        <input type="radio" name="opt" value="${opt.id}" ${savedAns === opt.id ? "checked" : ""} style="accent-color: #6366F1; transform: scale(1.15);">
-                        <span style="font-size: 0.95rem;">${opt.text}</span>
+                        <input type="radio" name="opt" value="${escapeHtml(opt.id)}" ${savedAns === opt.id ? "checked" : ""} style="accent-color: #6366F1; transform: scale(1.15); flex-shrink: 0;">
+                        <span style="font-size: 0.95rem; word-break: break-word;">${escapeHtml(opt.text)}</span>
                     `;
                     div.onclick = () => {
                         saveAnswer(q.id, opt.id);
@@ -416,8 +572,8 @@
                     const isChecked = currentSet.has(opt.id);
                     div.className = "option-item" + (isChecked ? " selected" : "");
                     div.innerHTML = `
-                        <input type="checkbox" name="multi_opt" value="${opt.id}" ${isChecked ? "checked" : ""} style="accent-color: #6366F1; transform: scale(1.15);">
-                        <span style="font-size: 0.95rem;">${opt.text}</span>
+                        <input type="checkbox" name="multi_opt" value="${escapeHtml(opt.id)}" ${isChecked ? "checked" : ""} style="accent-color: #6366F1; transform: scale(1.15); flex-shrink: 0;">
+                        <span style="font-size: 0.95rem; word-break: break-word;">${escapeHtml(opt.text)}</span>
                     `;
                     div.onclick = () => {
                         if (currentSet.has(opt.id)) currentSet.delete(opt.id);
@@ -430,19 +586,42 @@
             } else if (q.question_type === "coding") {
                 optContainer.innerHTML = `
                     <div style="font-size: 0.78rem; font-weight: 700; color: #94A3B8; margin-bottom: 6px;">Python Solution Code:</div>
-                    <textarea id="codingTextarea" rows="10" class="form-control" style="font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; background: #0F172A; color: #38BDF8; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; width: 100%; padding: 12px;" placeholder="# Write your solution here...">${savedAns || q.coding_starter_code || ""}</textarea>
+                    <textarea id="codingTextarea" rows="10" class="form-control" style="font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; background: #0F172A; color: #38BDF8; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; width: 100%; padding: 12px; box-sizing: border-box;" placeholder="# Write your solution here...">${escapeHtml(savedAns || q.coding_starter_code || "")}</textarea>
                 `;
-                document.getElementById("codingTextarea").onblur = (e) => {
-                    saveAnswer(q.id, e.target.value);
-                };
-            } else {
-                // Short/Long answer / Numerical / Fill Blanks
+                const codingEl = document.getElementById("codingTextarea");
+                codingEl.oninput = (e) => scheduleTextAutosave(q.id, e.target.value);
+                codingEl.onblur = (e) => saveAnswer(q.id, e.target.value);
+            } else if (q.question_type === "paragraph" || q.question_type === "long_answer") {
                 optContainer.innerHTML = `
-                    <input type="text" id="textInput" value="${savedAns || ''}" placeholder="Type your answer here..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 12px 14px; width: 100%; font-size: 0.95rem;">
+                    <textarea id="textInput" rows="5" placeholder="Write your detailed answer here..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 12px 14px; width: 100%; font-size: 0.95rem; box-sizing: border-box;">${escapeHtml(savedAns || '')}</textarea>
                 `;
-                document.getElementById("textInput").onblur = (e) => {
-                    saveAnswer(q.id, e.target.value);
-                };
+                const txtArea = document.getElementById("textInput");
+                txtArea.oninput = (e) => scheduleTextAutosave(q.id, e.target.value);
+                txtArea.onblur = (e) => saveAnswer(q.id, e.target.value);
+            } else {
+                // Short answer / Numerical / Fill Blanks
+                optContainer.innerHTML = `
+                    <input type="text" id="textInput" value="${escapeHtml(savedAns || '')}" placeholder="Type your answer here..." class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 12px 14px; width: 100%; font-size: 0.95rem; box-sizing: border-box;">
+                `;
+                const txtInp = document.getElementById("textInput");
+                txtInp.oninput = (e) => scheduleTextAutosave(q.id, e.target.value);
+                txtInp.onblur = (e) => saveAnswer(q.id, e.target.value);
+            }
+
+            if (prevBtn) {
+                prevBtn.disabled = currentIndex === 0;
+                prevBtn.style.opacity = currentIndex === 0 ? "0.45" : "1";
+            }
+            if (nextBtn) {
+                if (currentIndex === QUESTIONS.length - 1) {
+                    nextBtn.innerHTML = "Finish &amp; Submit &rarr;";
+                    nextBtn.style.background = "#10B981";
+                    nextBtn.style.borderColor = "#10B981";
+                } else {
+                    nextBtn.innerHTML = "Save &amp; Next &rarr;";
+                    nextBtn.style.background = "#6366F1";
+                    nextBtn.style.borderColor = "#6366F1";
+                }
             }
 
             renderPalette();
@@ -456,8 +635,7 @@
 
             const indicator = document.getElementById("saveStatus");
             indicator.style.color = "#F59E0B";
-            indicator.innerHTML = `<i data-lucide="loader" style="width: 14px; height: 14px;"></i><span>Saving...</span>`;
-            if (window.lucide) window.lucide.createIcons();
+            indicator.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg><span>Saving...</span>`;
 
             fetch(`/teacher/exam/${ATTEMPT_ID}/save-answer`, {
                 method: "POST",
@@ -467,19 +645,18 @@
             .then(res => res.json())
             .then(data => {
                 indicator.style.color = "#10B981";
-                indicator.innerHTML = `<i data-lucide="cloud" style="width: 14px; height: 14px;"></i><span>Autosaved</span>`;
-                if (window.lucide) window.lucide.createIcons();
+                indicator.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span>Autosaved</span>`;
                 renderPalette();
             })
             .catch(() => {
                 indicator.style.color = "#EF4444";
-                indicator.innerHTML = `<i data-lucide="cloud-off" style="width: 14px; height: 14px;"></i><span>Offline</span>`;
-                if (window.lucide) window.lucide.createIcons();
+                indicator.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="2" x2="22" y2="22"/></svg><span>Offline</span>`;
             });
         }
 
         function toggleMarkReview() {
             const q = QUESTIONS[currentIndex];
+            if (!q) return;
             if (!responses[q.id]) responses[q.id] = {};
             responses[q.id].marked_for_review = !responses[q.id].marked_for_review;
             saveAnswer(q.id, responses[q.id].answer);
@@ -489,8 +666,9 @@
 
         function updateReviewButton() {
             const q = QUESTIONS[currentIndex];
-            const isMarked = responses[q.id] && responses[q.id].marked_for_review;
             const btn = document.getElementById("markReviewBtn");
+            if (!q || !btn) return;
+            const isMarked = responses[q.id] && responses[q.id].marked_for_review;
             if (isMarked) {
                 btn.style.background = "#8B5CF6";
                 btn.style.color = "#FFFFFF";
@@ -505,10 +683,12 @@
         // 4. Render Palette Buttons
         function renderPalette() {
             const grid = document.getElementById("paletteGrid");
+            if (!grid) return;
             grid.innerHTML = "";
 
             QUESTIONS.forEach((q, idx) => {
                 const btn = document.createElement("button");
+                btn.type = "button";
                 btn.className = "pal-btn";
                 btn.innerText = idx + 1;
 
@@ -520,29 +700,105 @@
 
                 if (idx === currentIndex) btn.classList.add("current");
 
-                btn.onclick = () => renderQuestion(idx);
+                btn.onclick = () => {
+                    flushActiveQuestionInput();
+                    renderQuestion(idx);
+                };
                 grid.appendChild(btn);
             });
         }
 
         function navigateQuestion(delta) {
+            flushActiveQuestionInput();
             const newIdx = currentIndex + delta;
             if (newIdx >= 0 && newIdx < QUESTIONS.length) {
                 renderQuestion(newIdx);
+            } else if (delta > 0 && currentIndex >= QUESTIONS.length - 1) {
+                confirmSubmission();
             }
         }
 
         function confirmSubmission() {
+            flushActiveQuestionInput();
+            let answered = 0;
+            let marked = 0;
+            QUESTIONS.forEach(q => {
+                const r = responses[q.id] || {};
+                const hasAns = r.answer !== undefined && r.answer !== "" && r.answer !== null && (!Array.isArray(r.answer) || r.answer.length > 0);
+                if (hasAns) answered++;
+                if (r.marked_for_review) marked++;
+            });
+            const elAns = document.getElementById("confirmAnsweredCount");
+            const elRev = document.getElementById("confirmReviewCount");
+            const elUnans = document.getElementById("confirmUnansweredCount");
+            if (elAns) elAns.innerText = answered;
+            if (elRev) elRev.innerText = marked;
+            if (elUnans) elUnans.innerText = Math.max(0, QUESTIONS.length - answered);
             document.getElementById("submitConfirmModal").style.display = "flex";
+        }
+
+        function closeConfirmModal() {
+            if (!isSubmitting) {
+                document.getElementById("submitConfirmModal").style.display = "none";
+            }
+        }
+
+        function submitFinalExam() {
+            if (isSubmitting) return;
+            isSubmitting = true;
+            flushActiveQuestionInput();
+            clearTimeout(inputAutosaveTimer);
+
+            const confirmBtn = document.getElementById("confirmFinalSubmitBtn");
+            const headerBtn = document.getElementById("headerSubmitBtn");
+            const palBtn = document.getElementById("paletteSubmitBtn");
+            if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.innerText = "Submitting..."; }
+            if (headerBtn) { headerBtn.disabled = true; }
+            if (palBtn) { palBtn.disabled = true; }
+
+            fetch(`/teacher/exam/${ATTEMPT_ID}/submit`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                body: JSON.stringify({ responses: responses })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.redirect_url) {
+                    window.location.href = data.redirect_url;
+                } else {
+                    const formEl = document.getElementById("teacherSubmitForm");
+                    if (formEl) formEl.submit();
+                    else window.location.href = "{{ url_for('test_series.landing') }}";
+                }
+            })
+            .catch(() => {
+                const formEl = document.getElementById("teacherSubmitForm");
+                if (formEl) formEl.submit();
+                else window.location.reload();
+            });
         }
 
         function autoSubmitOnDeadline() {
             if (isSubmitting) return;
             isSubmitting = true;
-            alert("Examination time has elapsed. Your answers are being submitted.");
-            fetch(`/teacher/exam/${ATTEMPT_ID}/submit`, { method: "POST" })
-                .then(() => window.location.href = "{{ url_for('test_series.landing') }}")
-                .catch(() => window.location.href = "{{ url_for('test_series.landing') }}");
+            flushActiveQuestionInput();
+            clearTimeout(inputAutosaveTimer);
+            fetch(`/teacher/exam/${ATTEMPT_ID}/submit`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                body: JSON.stringify({ responses: responses })
+            })
+            .then(res => res.json())
+            .then(data => {
+                window.location.href = (data && data.redirect_url) ? data.redirect_url : "{{ url_for('test_series.landing') }}";
+            })
+            .catch(() => window.location.href = "{{ url_for('test_series.landing') }}");
         }
 
         // 5. Configurable Anti-Cheat Proctoring Engine
@@ -582,10 +838,12 @@
         // Attach listeners based on examination's integrity policy
         if (INTEGRITY.tab_switch_monitoring) {
             document.addEventListener("visibilitychange", () => {
-                if (document.hidden) recordIntegrityViolation("tab_switch", "Tab visibility lost or browser minimized.");
+                const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
+                if (document.hidden && !submitOpen) recordIntegrityViolation("tab_switch", "Tab visibility lost or browser minimized.");
             });
             window.addEventListener("blur", () => {
-                recordIntegrityViolation("window_blur", "Exam window lost active focus.");
+                const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
+                if (!submitOpen) recordIntegrityViolation("window_blur", "Exam window lost active focus.");
             });
         }
 

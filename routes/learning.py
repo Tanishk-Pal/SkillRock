@@ -670,6 +670,15 @@ def save_course_progress():
     lesson_id = str(data.get("lesson_id", "") or "").strip()
     effective_lessons = getattr(course, "effective_lessons", []) or []
     is_multi_lesson = len(getattr(course, "lessons", []) or []) > 1
+    lesson_start_seconds = 0
+    if lesson_id and effective_lessons:
+        for les in effective_lessons:
+            if str(les.get("id", "")) == lesson_id:
+                try:
+                    lesson_start_seconds = max(0, int(les.get("start_seconds") or 0))
+                except (ValueError, TypeError):
+                    lesson_start_seconds = 0
+                break
 
     now = datetime.now(timezone.utc)
     lesson_progress = dict(getattr(enrollment, "lesson_progress", {}) or {})
@@ -694,18 +703,19 @@ def save_course_progress():
 
     # Time-dilation anti-cheat verification:
     # A student watching naturally cannot advance faster than wall-clock time * max playback rate (1.5x) + network jitter allowance
+    baseline_max = max(stored_max, lesson_start_seconds)
     if last_ping and stored_max > 0:
         wall_elapsed = max(0.0, (now - last_ping).total_seconds())
         max_allowed_delta = (wall_elapsed * 1.5 * 1.25) + 5.0
     else:
         max_allowed_delta = 30.0
 
-    if not lp_completed and watch_seconds > stored_max + max_allowed_delta:
+    if not lp_completed and watch_seconds > baseline_max + max_allowed_delta:
         logger.warning(
             f"Anti-skip clamp triggered for student {current_user.id} on course {course_id}: "
-            f"attempted {watch_seconds}s, stored {stored_max}s, allowed delta {max_allowed_delta:.1f}s"
+            f"attempted {watch_seconds}s, stored {baseline_max}s, allowed delta {max_allowed_delta:.1f}s"
         )
-        watch_seconds = stored_max + int(max_allowed_delta)
+        watch_seconds = baseline_max + int(max_allowed_delta)
 
     if lesson_id:
         existing_lp = dict(lesson_progress.get(lesson_id, {}) or {})

@@ -62,13 +62,17 @@ def create_app(config_class=Config):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     # Initialize MongoDB connection, collections, and seed Super Admin & Default Courses
+    is_testing = bool(app.config.get("TESTING")) or os.getenv("TESTING", "").strip().lower() in ("true", "1", "yes")
     with app.app_context():
         try:
-            get_db()
+            db = get_db()
             ensure_admin_user()
             ensure_default_courses()
             ensure_default_test_series()
             ensure_default_roadmaps()
+            if not is_testing and db.monthly_challenges.count_documents({}, limit=1) == 0:
+                from models.default_challenge_data import ensure_default_monthly_challenge
+                ensure_default_monthly_challenge()
             # Bhavishya 1.0 permanently deprecated per user request
             # ensure_default_bhavishya_subjects()
             # ensure_default_bhavishya_live_batch()
@@ -189,17 +193,22 @@ def create_app(config_class=Config):
             "gzip" in accept_encoding.lower()
             and response.status_code == 200
             and not response.direct_passthrough
+            and not request.path.startswith("/static/")
+            and "Content-Encoding" not in response.headers
             and response.mimetype in ["text/html", "text/css", "application/javascript", "application/json", "text/plain"]
         ):
             try:
                 import gzip
                 content = response.get_data()
-                if len(content) > 500:
-                    compressed = gzip.compress(content, compresslevel=6)
+                if 500 < len(content) <= 2_000_000:
+                    compressed = gzip.compress(content, compresslevel=4)
                     response.set_data(compressed)
                     response.headers["Content-Encoding"] = "gzip"
-                    response.headers["Content-Length"] = len(compressed)
+                    response.headers["Content-Length"] = str(len(compressed))
                     response.vary.add("Accept-Encoding")
+                    etag = response.headers.get("ETag")
+                    if etag and not str(etag).startswith("W/"):
+                        response.headers["ETag"] = f"W/{etag}"
             except Exception:
                 pass
 
@@ -236,7 +245,8 @@ def create_app(config_class=Config):
             # Check once daily (86400 seconds)
             time.sleep(86400)
 
-    threading.Thread(target=_student_reminders_worker, daemon=True).start()
+    if not is_testing:
+        threading.Thread(target=_student_reminders_worker, daemon=True).start()
 
     # SEO: 301 Permanent Redirect to normalize trailing slashes (except root and static)
     @app.before_request
@@ -284,6 +294,20 @@ def create_app(config_class=Config):
     @app.context_processor
     def inject_global_data():
         from flask import g
+        if (request.path or "").startswith("/static/"):
+            return {
+                "is_pjax_request": False,
+                "pending_requests_count": 0,
+                "unread_messages_count": 0,
+                "unread_notifications_count": 0,
+                "recent_notifications": [],
+                "pending_payments_count": 0,
+                "platform_settings": {},
+                "announcement_enabled": False,
+                "announcement_text": "",
+                "app_name": "Skill Rock",
+                "app_tagline": "Learn. Teach. Grow Together.",
+            }
         is_pjax = request.headers.get("X-Requested-With") == "SkillRock-SPA"
         if not hasattr(g, "_cached_global_data"):
             pending_requests_count = 0
@@ -307,7 +331,7 @@ def create_app(config_class=Config):
                     unread_notifications_count = 0
                     recent_notifications = []
 
-                if getattr(current_user, "is_admin", False):
+                if getattr(current_user, "is_admin", False) and (request.path or "").startswith("/admin"):
                     try:
                         pending_payments_count = get_db().payments.count_documents({"status": "pending"})
                     except Exception:

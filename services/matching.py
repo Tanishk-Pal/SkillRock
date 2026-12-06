@@ -12,6 +12,19 @@ Calculates clean, transparent compatibility scores based on exact business logic
 
 from bson import ObjectId
 
+MATCH_USER_PROJECTION = {
+    "name": 1,
+    "email": 1,
+    "college": 1,
+    "branch": 1,
+    "year": 1,
+    "avatar_seed": 1,
+    "google_picture": 1,
+    "teaching_skills": 1,
+    "learning_skills": 1,
+    "created_at": 1,
+}
+
 SKILL_CLUSTERS = {
     "web_development": {"javascript", "react", "html", "css", "node.js", "nodejs", "flask", "django", "rest apis", "typescript", "vue", "tailwind"},
     "core_programming": {"python", "c++", "cpp", "c", "java", "data structures", "algorithms", "git", "github", "linux"},
@@ -179,9 +192,10 @@ def get_top_matches_for_user(user, limit=3):
     from models.mongo import _to_obj_id
 
     query = {}
-    if user.id:
+    if getattr(user, "id", None):
         query = {"_id": {"$ne": _to_obj_id(user.id)}}
-    other_users = User.find_all(query)
+    candidate_limit = max(150, int(limit or 3) * 10)
+    other_users = User.find_all(query, limit=candidate_limit, projection=MATCH_USER_PROJECTION)
     results = []
 
     for other in other_users:

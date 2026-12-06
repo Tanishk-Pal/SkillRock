@@ -838,7 +838,11 @@ def _evaluate_academic_attempt(attempt, assessment=None):
     Automated evaluation engine for objective and coding questions.
     Marks subjective questions for teacher manual rubric review.
     """
-    if attempt.status in [CollegeAssessmentAttempt.STATUS_EVALUATED]:
+    if attempt.status in [
+        CollegeAssessmentAttempt.STATUS_EVALUATED,
+        CollegeAssessmentAttempt.STATUS_SUBMITTED,
+        CollegeAssessmentAttempt.STATUS_CANCELLED,
+    ]:
         return attempt
 
     if not assessment:
@@ -868,7 +872,7 @@ def _evaluate_academic_attempt(attempt, assessment=None):
             continue
 
         # Automated Scoring by Question Type
-        if q.question_type == AcademicQuestion.TYPE_MCQ:
+        if q.question_type in [AcademicQuestion.TYPE_MCQ, AcademicQuestion.TYPE_TRUE_FALSE]:
             val = user_ans[0] if isinstance(user_ans, list) else user_ans
             if str(val).strip().lower() in [str(ca).strip().lower() for ca in q.correct_answers]:
                 correct_count += 1
@@ -1148,21 +1152,62 @@ def student_integrity_event(attempt_id):
 @teacher_bp.route("/exam/<attempt_id>/submit", methods=["POST"])
 @login_required
 def student_submit_assessment(attempt_id):
-    """Submits and evaluates student assessment responses."""
+    """Submits and evaluates student assessment responses (supports form POST and JSON fetch)."""
+    wants_json = (
+        request.is_json
+        or "application/json" in (request.headers.get("Accept") or "")
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
     attempt = CollegeAssessmentAttempt.get_by_id(attempt_id)
     if not attempt or attempt.user_id != str(current_user.id):
+        if wants_json:
+            return jsonify({"success": False, "error": "Unauthorized attempt submission."}), 403
         flash("Unauthorized attempt submission.", "danger")
         return redirect(url_for("test_series.landing"))
+
+    if attempt.status == CollegeAssessmentAttempt.STATUS_CANCELLED:
+        if wants_json:
+            return jsonify({"success": False, "error": "Attempt was cancelled due to proctoring violations."}), 400
+        flash("This assessment attempt was cancelled.", "danger")
+        return redirect(url_for("test_series.landing"))
+
+    # Merge any final unsaved client responses flushed on submit while attempt is active
+    if attempt.status in [CollegeAssessmentAttempt.STATUS_IN_PROGRESS, CollegeAssessmentAttempt.STATUS_TIMED_OUT]:
+        payload = request.get_json(silent=True) or {}
+        incoming_responses = payload.get("responses") if isinstance(payload, dict) else None
+        if isinstance(incoming_responses, dict):
+            now_iso = datetime.now(timezone.utc).isoformat()
+            for q_id, resp_obj in incoming_responses.items():
+                if not q_id:
+                    continue
+                if isinstance(resp_obj, dict):
+                    attempt.responses[str(q_id)] = {
+                        "answer": resp_obj.get("answer"),
+                        "marked_for_review": bool(resp_obj.get("marked_for_review", False)),
+                        "saved_at": now_iso,
+                    }
+                else:
+                    attempt.responses[str(q_id)] = {
+                        "answer": resp_obj,
+                        "marked_for_review": False,
+                        "saved_at": now_iso,
+                    }
 
     assessment = CollegeAssessment.get_by_id(attempt.assessment_id)
     _evaluate_academic_attempt(attempt, assessment)
 
     if assessment and assessment.result_published:
+        redirect_url = url_for("teacher.student_assessment_result", attempt_id=attempt.id)
+        if wants_json:
+            return jsonify({"success": True, "redirect_url": redirect_url, "score": attempt.score, "status": attempt.status})
         flash("🎉 Assessment submitted successfully! Your evaluated score is now available.", "success")
-        return redirect(url_for("teacher.student_assessment_result", attempt_id=attempt.id))
+        return redirect(redirect_url)
 
+    redirect_url = url_for("test_series.landing")
+    if wants_json:
+        return jsonify({"success": True, "redirect_url": redirect_url, "score": attempt.score, "status": attempt.status})
     flash("✅ Assessment submitted successfully! Your responses have been saved and sent for evaluation.", "success")
-    return redirect(url_for("test_series.landing"))
+    return redirect(redirect_url)
 
 
 @teacher_bp.route("/exam/result/<attempt_id>")

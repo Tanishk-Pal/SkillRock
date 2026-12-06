@@ -261,16 +261,32 @@ def landing():
         if yr in year_test_counts:
             year_test_counts[yr] += 1
 
-    highlighted_campus_tests = []
-    for a in all_published_assessments:
-        user_attempt = None
-        if current_user.is_authenticated:
-            user_attempts = CollegeAssessmentAttempt.find_all({
-                "user_id": str(current_user.id),
-                "assessment_id": str(a.id)
-            }, limit=1)
-            user_attempt = user_attempts[0] if user_attempts else None
+    # Batched lookup of current user's academic assessment attempts (prevents N+1 per test card)
+    all_candidate_ids = [str(a.id) for a in all_published_assessments]
+    if active_subject:
+        assessments_cursor = CollegeAssessment.find_all({
+            "subject_id": str(active_subject.id),
+            "status": {"$in": [CollegeAssessment.STATUS_PUBLISHED, CollegeAssessment.STATUS_SCHEDULED, CollegeAssessment.STATUS_CLOSED]}
+        })
+        for a in assessments_cursor:
+            if str(a.id) not in all_candidate_ids:
+                all_candidate_ids.append(str(a.id))
+    else:
+        assessments_cursor = []
 
+    attempts_by_aid = {}
+    if current_user.is_authenticated and all_candidate_ids:
+        user_all_attempts = CollegeAssessmentAttempt.find_all({
+            "user_id": str(current_user.id),
+            "assessment_id": {"$in": all_candidate_ids}
+        })
+        for att in user_all_attempts:
+            aid = str(att.assessment_id)
+            attempts_by_aid.setdefault(aid, []).append(att)
+
+    def _build_assessment_card_meta(a):
+        user_attempts_list = attempts_by_aid.get(str(a.id), [])
+        user_attempt = user_attempts_list[0] if user_attempts_list else None
         status_badge = a.live_status
         can_start = False
         can_view_result = False
@@ -284,59 +300,25 @@ def landing():
                     can_view_result = True
                 else:
                     status_badge = "Completed"
+            elif user_attempt.status in [CollegeAssessmentAttempt.STATUS_CANCELLED, CollegeAssessmentAttempt.STATUS_TIMED_OUT]:
+                if len(user_attempts_list) < max(1, int(getattr(a, "max_attempts", 1) or 1)) and a.live_status in ["Live", "Published"]:
+                    status_badge = "Live"
+                    can_start = True
+                else:
+                    status_badge = "Cancelled" if user_attempt.status == CollegeAssessmentAttempt.STATUS_CANCELLED else "Expired"
         else:
             if a.live_status in ["Live", "Published"]:
                 can_start = True
-
-        highlighted_campus_tests.append({
+        return {
             "assessment": a,
             "user_attempt": user_attempt,
             "status_badge": status_badge,
             "can_start": can_start,
-            "can_view_result": can_view_result
-        })
+            "can_view_result": can_view_result,
+        }
 
-    # Subject assessments & student attempts
-    subject_assessments = []
-    if active_subject:
-        assessments_cursor = CollegeAssessment.find_all({
-            "subject_id": str(active_subject.id),
-            "status": {"$in": [CollegeAssessment.STATUS_PUBLISHED, CollegeAssessment.STATUS_SCHEDULED, CollegeAssessment.STATUS_CLOSED]}
-        })
-        for a in assessments_cursor:
-            user_attempt = None
-            if current_user.is_authenticated:
-                user_attempts = CollegeAssessmentAttempt.find_all({
-                    "user_id": str(current_user.id),
-                    "assessment_id": str(a.id)
-                }, limit=1)
-                user_attempt = user_attempts[0] if user_attempts else None
-
-            # Determine student-facing status
-            status_badge = a.live_status
-            can_start = False
-            can_view_result = False
-            if user_attempt:
-                if user_attempt.status == CollegeAssessmentAttempt.STATUS_IN_PROGRESS:
-                    status_badge = "In Progress"
-                    can_start = True
-                elif user_attempt.status in [CollegeAssessmentAttempt.STATUS_SUBMITTED, CollegeAssessmentAttempt.STATUS_EVALUATED]:
-                    if a.result_published:
-                        status_badge = "Result Published"
-                        can_view_result = True
-                    else:
-                        status_badge = "Completed"
-            else:
-                if a.live_status in ["Live", "Published"]:
-                    can_start = True
-
-            subject_assessments.append({
-                "assessment": a,
-                "user_attempt": user_attempt,
-                "status_badge": status_badge,
-                "can_start": can_start,
-                "can_view_result": can_view_result
-            })
+    highlighted_campus_tests = [_build_assessment_card_meta(a) for a in all_published_assessments]
+    subject_assessments = [_build_assessment_card_meta(a) for a in assessments_cursor] if active_subject else []
 
     return render_template(
         "test_series/landing.html",

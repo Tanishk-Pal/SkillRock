@@ -633,6 +633,25 @@ class UserEntitlement:
         return bool(doc)
 
     @classmethod
+    def has_access_to_any_pack(cls, user_id, pack_ids_or_slugs):
+        pack_keys = [str(p) for p in (pack_ids_or_slugs or []) if p]
+        if not user_id or not pack_keys:
+            return False
+        database = get_db()
+        doc = database[cls.collection_name].find_one(
+            {
+                "user_id": str(user_id),
+                "is_active": True,
+                "$or": [
+                    {"pack_id": {"$in": pack_keys}},
+                    {"pack_slug": {"$in": pack_keys}},
+                ],
+            },
+            {"_id": 1},
+        )
+        return bool(doc)
+
+    @classmethod
     def has_access_to_test(cls, user, test_definition):
         """
         Determines if user has access to a test:
@@ -650,16 +669,16 @@ class UserEntitlement:
 
         # Check direct user_access
         db = get_db()
-        access_doc = db.user_access.find_one({
-            "user_id": str(user.id),
-            "item_type": {"$in": ["test_series", "test"]},
-            "item_id": str(test_definition.id),
-            "is_active": True
-        })
+        access_doc = db.user_access.find_one(
+            {
+                "user_id": str(user.id),
+                "item_type": {"$in": ["test_series", "test"]},
+                "item_id": str(test_definition.id),
+                "is_active": True
+            },
+            {"_id": 1},
+        )
         if access_doc:
             return True
 
-        for pid in test_definition.pack_ids:
-            if cls.has_access_to_pack(user.id, pid):
-                return True
-        return False
+        return cls.has_access_to_any_pack(user.id, getattr(test_definition, "pack_ids", []))

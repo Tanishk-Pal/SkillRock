@@ -83,15 +83,43 @@
             <div style="font-size: 1rem; font-weight: 600; color: #FFFFFF; line-height: 1.45; margin-bottom: 14px; white-space: pre-wrap;">{{ q.question_text }}</div>
 
             <!-- Student Answer -->
+            {% set opt_text_map = {} %}
+            {% if q.options %}
+                {% for opt in q.options %}
+                    {% set _ = opt_text_map.update({opt.id: opt.text}) %}
+                {% endfor %}
+            {% endif %}
             <div style="background: rgba(0,0,0,0.22); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;">
                 <div style="font-size: 0.74rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 3px;">Your Submitted Answer:</div>
-                <div style="font-size: 0.92rem; color: #FFFFFF; font-weight: 600;">{{ ans or 'Not Answered' }}</div>
+                <div style="font-size: 0.92rem; color: #FFFFFF; font-weight: 600;">
+                    {% if ans is iterable and ans is not string and ans is not mapping %}
+                        {% set ns_a = namespace(labels=[]) %}
+                        {% for item_id in ans %}
+                            {% set _ = ns_a.labels.append(opt_text_map.get(item_id, item_id)) %}
+                        {% endfor %}
+                        {{ ns_a.labels|join(', ') if ns_a.labels else 'Not Answered' }}
+                    {% elif ans %}
+                        {{ opt_text_map.get(ans, ans) }}
+                    {% else %}
+                        Not Answered
+                    {% endif %}
+                </div>
             </div>
 
             <!-- Official Answer Key -->
             <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 12px 14px; font-size: 0.85rem; color: #CBD5E1;">
                 <div style="font-weight: 800; color: #10B981; margin-bottom: 2px;">Verified Solution / Answer Key:</div>
-                <div>{{ q.correct_answers|join(', ') if q.correct_answers else 'Evaluated as per faculty rubric' }}</div>
+                <div>
+                    {% if q.correct_answers %}
+                        {% set ns_c = namespace(labels=[]) %}
+                        {% for ca in q.correct_answers %}
+                            {% set _ = ns_c.labels.append(opt_text_map.get(ca, ca)) %}
+                        {% endfor %}
+                        {{ ns_c.labels|join(', ') }}
+                    {% else %}
+                        Evaluated as per faculty rubric
+                    {% endif %}
+                </div>
                 {% if q.explanation %}
                 <div style="font-size: 0.78rem; color: #94A3B8; margin-top: 6px;">
                     <strong>Explanation:</strong> {{ q.explanation }}

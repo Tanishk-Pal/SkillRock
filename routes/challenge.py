@@ -68,8 +68,10 @@ def catalog():
     SkillRock Monthly Challenge Catalog.
     Displays available monthly challenges using SkillRock's signature course-card visual language.
     """
-    ensure_default_monthly_challenge()
     challenges = MonthlyChallenge.get_all_active()
+    if not challenges and get_db().monthly_challenges.count_documents({}, limit=1) == 0:
+        ensure_default_monthly_challenge()
+        challenges = MonthlyChallenge.get_all_active()
 
     user_enrollments = {}
     if current_user.is_authenticated:
@@ -509,9 +511,10 @@ def submit_assessment(slug):
     # Grade strictly against database questions
     score = 0
     total_q = len(attempt.question_ids) or 50
-    db = get_db()
-    for q_id_str in attempt.question_ids:
-        q = AssessmentQuestion.get_by_id(q_id_str)
+    question_map = AssessmentQuestion.get_by_ids(attempt.question_ids)
+    for q_id in attempt.question_ids:
+        q_id_str = str(q_id)
+        q = question_map.get(q_id_str)
         if q:
             student_choice = student_answers.get(q_id_str)
             if student_choice is not None and int(student_choice) == q.correct_option:

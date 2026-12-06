@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast static asset delivery, and installability.
  */
 
-const CACHE_NAME = "skillrock-v1.3.0";
+const CACHE_NAME = "skillrock-v1.4.0";
 
 const PRECACHE_ASSETS = [
   "/",
@@ -64,8 +64,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // A. Static Assets (CSS, JS, Images, Fonts) — Cache-First with Background Revalidation
-  if (url.pathname.startsWith("/static/") || url.pathname.endsWith(".css") || url.pathname.endsWith(".js") || url.pathname.endsWith(".png") || url.pathname.endsWith(".jpg")) {
+  // A1. Code Assets (JS & CSS) — Network-First with cache fallback so bugfixes deploy immediately
+  if (url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) {
+    event.respondWith(
+      fetch(request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(request, responseClone);
+          });
+        }
+        return networkResponse;
+      }).catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // A2. Static Media/Manifest Assets (Images, Fonts, JSON) — Cache-First with Background Revalidation
+  if (url.pathname.startsWith("/static/") || url.pathname.endsWith(".png") || url.pathname.endsWith(".jpg") || url.pathname.endsWith(".webp") || url.pathname.endsWith(".svg")) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         const fetchPromise = fetch(request).then((networkResponse) => {

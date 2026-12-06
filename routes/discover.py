@@ -3,13 +3,28 @@ SkillSwap Campus — Discover Students Route
 Discovers real students from MongoDB and computes match scores dynamically.
 """
 
+import re
 from flask import Blueprint, render_template, request
 from flask_login import current_user
-from models import User, Connection, SwapRequest
+from models import get_db, User, Connection, SwapRequest
 from models.mongo import _to_obj_id
 from services.matching import calculate_match_score
 
 discover_bp = Blueprint("discover", __name__)
+
+DISCOVER_USER_PROJECTION = {
+    "name": 1,
+    "email": 1,
+    "college": 1,
+    "branch": 1,
+    "year": 1,
+    "avatar_seed": 1,
+    "google_picture": 1,
+    "teaching_skills": 1,
+    "learning_skills": 1,
+    "created_at": 1,
+}
+
 
 @discover_bp.route("/discover")
 def discover():
@@ -19,16 +34,31 @@ def discover():
     selected_branch = request.args.get("branch", "").strip()
     active_tab = request.args.get("tab", "discover").strip()
 
-    # Query all students except current user from MongoDB
-    mongo_query = {}
+    # Query students except current user from MongoDB with filter pushdown & projection
+    base_query = {}
     if current_user.is_authenticated and current_user.id:
-        mongo_query = {"_id": {"$ne": _to_obj_id(current_user.id)}}
+        base_query = {"_id": {"$ne": _to_obj_id(current_user.id)}}
 
-    all_users = User.find_all(mongo_query)
+    db = get_db()
+    colleges = sorted({c for c in db.users.distinct("college", base_query) if isinstance(c, str) and c})
+    branches = sorted({b for b in db.users.distinct("branch", base_query) if isinstance(b, str) and b})
 
-    # Pre-fetch distinct filter values for the UI dropdowns
-    colleges = sorted(list({u.college for u in all_users if u.college}))
-    branches = sorted(list({u.branch for u in all_users if u.branch}))
+    mongo_query = dict(base_query)
+    if selected_college:
+        mongo_query["college"] = {"$regex": f"^{re.escape(selected_college)}$", "$options": "i"}
+    if selected_branch:
+        mongo_query["branch"] = {"$regex": f"^{re.escape(selected_branch)}$", "$options": "i"}
+    if query:
+        safe_q = re.escape(query)
+        mongo_query["$or"] = [
+            {"name": {"$regex": safe_q, "$options": "i"}},
+            {"college": {"$regex": safe_q, "$options": "i"}},
+            {"branch": {"$regex": safe_q, "$options": "i"}},
+            {"teaching_skills.name": {"$regex": safe_q, "$options": "i"}},
+            {"learning_skills.name": {"$regex": safe_q, "$options": "i"}},
+        ]
+
+    all_users = User.find_all(mongo_query, limit=120, projection=DISCOVER_USER_PROJECTION)
 
     # Exchange requests & connections for the merged experience
     received_requests = []

@@ -966,12 +966,23 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     };
 
-    // Fast 1000ms polling for live real-time synchronization
-    const pollInterval = setInterval(pollMessages, 1000);
+    // Adaptive polling: pause when tab is hidden, poll smoothly at 2000ms when active
+    const pollInterval = setInterval(() => {
+        if (document.hidden) return;
+        pollMessages();
+    }, 2000);
+
+    const onChatVisibilityChange = () => {
+        if (!document.hidden) {
+            pollMessages();
+        }
+    };
+    document.addEventListener("visibilitychange", onChatVisibilityChange);
 
     // Cleanup polling when navigating away via Pjax or closing tab
     const cleanupChatPolling = () => {
         clearInterval(pollInterval);
+        document.removeEventListener("visibilitychange", onChatVisibilityChange);
     };
     window.addEventListener("beforeunload", cleanupChatPolling, { once: true });
     window.addEventListener("skillrock:before-navigate", cleanupChatPolling, { once: true });

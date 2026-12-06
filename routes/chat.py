@@ -6,44 +6,124 @@ Supports real-time chat polling, unread badges, and live message sending in Mong
 
 from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash
 from flask_login import login_required, current_user
-from models import User, Connection, Message
-from datetime import datetime
+from models import get_db, User, Connection, Message
+from datetime import datetime, timezone
 
 chat_bp = Blueprint("chat", __name__)
+
+CHAT_PARTNER_PROJECTION = {
+    "name": 1,
+    "email": 1,
+    "avatar_seed": 1,
+    "google_picture": 1,
+    "branch": 1,
+    "college": 1,
+}
+
+
+def _sort_dt_key(dt):
+    if not isinstance(dt, datetime):
+        return datetime.min
+    return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+
 
 def _get_user_conversations(current_user_id):
     """
     Fetches all connections for current_user, enriched with their latest message
-    and unread count, sorted with the most recent active chat at the top.
+    and unread count in O(1) batched MongoDB queries, sorted with the most recent active chat at the top.
     """
-    connections = Connection.find_by_user(current_user_id)
-    conversations = []
-    
+    curr_str = str(current_user_id)
+    connections = Connection.find_by_user(curr_str)
+    if not connections:
+        return []
+
+    conn_partner_pairs = []
+    partner_ids = []
+    seen_pids = set()
     for conn in connections:
-        partner = conn.get_partner(current_user_id)
+        pid = conn.user2_id if conn.user1_id == curr_str else conn.user1_id
+        pid_str = str(pid) if pid else ""
+        if not pid_str:
+            continue
+        conn_partner_pairs.append((conn, pid_str))
+        if pid_str not in seen_pids:
+            seen_pids.add(pid_str)
+            partner_ids.append(pid_str)
+
+    if not partner_ids:
+        return []
+
+    partners_map = User.get_by_ids(partner_ids, projection=CHAT_PARTNER_PROJECTION)
+    valid_partner_ids = [pid for pid in partner_ids if pid in partners_map]
+    if not valid_partner_ids:
+        return []
+
+    db = get_db()
+
+    # Batch unread counts from all valid partners
+    unread_agg = db[Message.collection_name].aggregate([
+        {
+            "$match": {
+                "receiver_id": curr_str,
+                "sender_id": {"$in": valid_partner_ids},
+                "is_read": False,
+            }
+        },
+        {"$group": {"_id": "$sender_id", "count": {"$sum": 1}}},
+    ])
+    unread_map = {str(r["_id"]): int(r.get("count", 0)) for r in unread_agg}
+
+    # Batch latest message per partner
+    latest_agg = db[Message.collection_name].aggregate([
+        {
+            "$match": {
+                "$or": [
+                    {"sender_id": curr_str, "receiver_id": {"$in": valid_partner_ids}},
+                    {"receiver_id": curr_str, "sender_id": {"$in": valid_partner_ids}},
+                ]
+            }
+        },
+        {"$sort": {"created_at": -1, "_id": -1}},
+        {
+            "$group": {
+                "_id": {
+                    "$cond": [
+                        {"$eq": ["$sender_id", curr_str]},
+                        "$receiver_id",
+                        "$sender_id",
+                    ]
+                },
+                "doc": {"$first": "$$ROOT"},
+            }
+        },
+    ])
+    latest_msg_map = {
+        str(r["_id"]): Message(r["doc"])
+        for r in latest_agg
+        if r.get("doc")
+    }
+
+    conversations = []
+    for conn, pid_str in conn_partner_pairs:
+        partner = partners_map.get(pid_str)
         if not partner:
             continue
-        
-        last_msg = Message.get_latest_message(current_user_id, partner.id)
-        # Count unread messages from this partner
-        unread_count = Message.count({
-            "sender_id": str(partner.id),
-            "receiver_id": str(current_user_id),
-            "is_read": False
-        })
-        
-        sort_time = last_msg.created_at if (last_msg and hasattr(last_msg, "created_at")) else conn.created_at
-        
+        last_msg = latest_msg_map.get(pid_str)
+        unread_count = unread_map.get(pid_str, 0)
+        sort_time = (
+            last_msg.created_at
+            if (last_msg and hasattr(last_msg, "created_at"))
+            else conn.created_at
+        )
         conversations.append({
             "connection": conn,
             "partner": partner,
             "last_message": last_msg,
             "unread_count": unread_count,
-            "sort_time": sort_time or datetime.min
+            "sort_time": sort_time or datetime.min,
         })
-    
-    # Sort conversations by most recent message/connection time
-    conversations.sort(key=lambda c: c["sort_time"], reverse=True)
+
+    conversations.sort(key=lambda c: _sort_dt_key(c["sort_time"]), reverse=True)
     return conversations
 
 

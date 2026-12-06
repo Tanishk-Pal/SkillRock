@@ -74,6 +74,7 @@ class MonthlyChallenge:
         self.end_date = self._data.get("end_date") or (datetime.now(timezone.utc) + timedelta(days=60))
         self.created_at = self._data.get("created_at") or datetime.now(timezone.utc)
         self.updated_at = self._data.get("updated_at") or datetime.now(timezone.utc)
+        self._cached_enrolled_count = self._data.get("_enrolled_count")
 
     @property
     def is_active(self):
@@ -89,6 +90,8 @@ class MonthlyChallenge:
 
     @property
     def enrolled_count(self):
+        if getattr(self, "_cached_enrolled_count", None) is not None:
+            return self._cached_enrolled_count
         try:
             database = get_db()
             return database.challenge_enrollments.count_documents({
@@ -210,7 +213,37 @@ class MonthlyChallenge:
         database = get_db()
         q = {"is_published": True} if published_only else {}
         cursor = database[cls.collection_name].find(q).sort("created_at", -1)
-        return [cls(doc) for doc in cursor]
+        challenges = [cls(doc) for doc in cursor]
+        if challenges:
+            lookup = {}
+            for idx, ch in enumerate(challenges):
+                if ch.challenge_id:
+                    lookup.setdefault(ch.challenge_id, set()).add(idx)
+                if ch.slug:
+                    lookup.setdefault(ch.slug, set()).add(idx)
+            key_list = list(lookup.keys())
+            if key_list:
+                try:
+                    counts = [0] * len(challenges)
+                    enr_cursor = database.challenge_enrollments.find(
+                        {"$or": [{"challenge_id": {"$in": key_list}}, {"challenge_slug": {"$in": key_list}}]},
+                        {"challenge_id": 1, "challenge_slug": 1, "_id": 0},
+                    )
+                    for enr_doc in enr_cursor:
+                        matched = set()
+                        cid = enr_doc.get("challenge_id")
+                        cslug = enr_doc.get("challenge_slug")
+                        if cid in lookup:
+                            matched.update(lookup[cid])
+                        if cslug in lookup:
+                            matched.update(lookup[cslug])
+                        for idx in matched:
+                            counts[idx] += 1
+                    for idx, ch in enumerate(challenges):
+                        ch._cached_enrolled_count = counts[idx]
+                except Exception:
+                    pass
+        return challenges
 
 
 class ChallengeEnrollment:
@@ -994,6 +1027,32 @@ class AssessmentQuestion:
             ]
         })
         return [cls(doc) for doc in cursor]
+
+    @classmethod
+    def get_by_ids(cls, qids):
+        if not qids:
+            return {}
+        str_ids = [str(qid) for qid in qids if qid]
+        if not str_ids:
+            return {}
+        obj_ids = []
+        for qid in str_ids:
+            oid = _to_obj_id(qid)
+            if isinstance(oid, ObjectId):
+                obj_ids.append(oid)
+        or_clauses = [{"question_id": {"$in": str_ids}}]
+        if obj_ids:
+            or_clauses.append({"_id": {"$in": obj_ids}})
+        database = get_db()
+        cursor = database[cls.collection_name].find({"$or": or_clauses})
+        q_map = {}
+        for doc in cursor:
+            q = cls(doc)
+            if doc.get("_id") is not None:
+                q_map[str(doc["_id"])] = q
+            if doc.get("question_id"):
+                q_map[str(doc["question_id"])] = q
+        return q_map
 
 
 class AssessmentAttempt:

@@ -15,27 +15,27 @@
             <!-- Badges on image -->
             <div style="position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; flex-wrap: wrap;">
                 {% if course.is_paid and course.price > 0 %}
-                <span style="background: rgba(245, 158, 11, 0.95); backdrop-filter: blur(6px); color: #0F172A; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(245, 158, 11, 0.4);">
+                <span style="background: rgba(245, 158, 11, 0.95); color: #0F172A; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(245, 158, 11, 0.4);">
                     ₹{{ course.price|int }}
                 </span>
-                <span style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.95), rgba(5, 150, 105, 0.95)); backdrop-filter: blur(6px); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4); display: inline-flex; align-items: center; gap: 4px;">
+                <span style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.95), rgba(5, 150, 105, 0.95)); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4); display: inline-flex; align-items: center; gap: 4px;">
                     <i data-lucide="shield-check" style="width: 12px; height: 12px;"></i>
                     100% REFUND (30 DAYS)
                 </span>
                 {% else %}
-                <span style="background: rgba(16, 185, 129, 0.95); backdrop-filter: blur(6px); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4);">
+                <span style="background: rgba(16, 185, 129, 0.95); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(16, 185, 129, 0.4);">
                     FREE
                 </span>
                 {% endif %}
-                <span style="background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(6px); color: #C4B5FD; font-size: 0.72rem; font-weight: 700; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(196, 181, 253, 0.3);">
+                <span style="background: rgba(15, 23, 42, 0.9); color: #C4B5FD; font-size: 0.72rem; font-weight: 700; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(196, 181, 253, 0.3);">
                     {{ course.category }}
                 </span>
                 {% if course.language and course.language|lower == 'hindi' %}
-                <span style="background: rgba(220, 38, 38, 0.9); backdrop-filter: blur(6px); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(254, 202, 202, 0.4); box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3);">
+                <span style="background: rgba(220, 38, 38, 0.92); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(254, 202, 202, 0.4); box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3);">
                     🇮🇳 Hindi
                 </span>
                 {% else %}
-                <span style="background: rgba(37, 99, 235, 0.9); backdrop-filter: blur(6px); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(191, 219, 254, 0.4); box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);">
+                <span style="background: rgba(37, 99, 235, 0.92); color: #FFFFFF; font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(191, 219, 254, 0.4); box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);">
                     🌐 English
                 </span>
                 {% endif %}

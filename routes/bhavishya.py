@@ -81,27 +81,36 @@ def call_bhavishya_gemini(prompt_text, system_instruction=""):
 
     payload_bytes = json.dumps(payload).encode("utf-8")
 
-    for key in keys[:5]:  # Try up to 5 keys in pool
-        for model in models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=payload_bytes,
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    if resp.status == 200:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        candidates = data.get("candidates", [])
-                        if candidates and "content" in candidates[0]:
-                            parts = candidates[0]["content"].get("parts", [])
-                            if parts and "text" in parts[0]:
-                                return parts[0]["text"]
-            except Exception as e:
-                logger.debug(f"[Bhavishya AI Pool] {model} key notice: {e}")
-                continue
+    max_attempts = 3
+    attempt_pairs = []
+    for key in keys[:2]:
+        attempt_pairs.append((key, models[0]))
+    for model in models[1:]:
+        pair = (keys[0], model)
+        if pair not in attempt_pairs:
+            attempt_pairs.append(pair)
+    attempt_pairs = attempt_pairs[:max_attempts]
+
+    for key, model in attempt_pairs:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+        try:
+            req = urllib.request.Request(
+                url,
+                data=payload_bytes,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    candidates = data.get("candidates", [])
+                    if candidates and "content" in candidates[0]:
+                        parts = candidates[0]["content"].get("parts", [])
+                        if parts and "text" in parts[0]:
+                            return parts[0]["text"]
+        except Exception as e:
+            logger.debug(f"[Bhavishya AI Pool] {model} key notice: {e}")
+            continue
 
     raise Exception("All Gemini API keys and models were tried.")
 

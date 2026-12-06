@@ -178,10 +178,18 @@ def admin_dashboard():
 
     # Recent Messages
     recent_messages_raw = list(db.messages.find().sort("created_at", -1).limit(6))
+    msg_user_ids = []
+    for m in recent_messages_raw:
+        if m.get("sender_id"):
+            msg_user_ids.append(m.get("sender_id"))
+        if m.get("receiver_id"):
+            msg_user_ids.append(m.get("receiver_id"))
+    msg_user_map = User.get_by_ids(msg_user_ids, projection={"name": 1})
+
     recent_messages = []
     for m in recent_messages_raw:
-        sender = User.get_by_id(m.get("sender_id"))
-        receiver = User.get_by_id(m.get("receiver_id"))
+        sender = msg_user_map.get(str(m.get("sender_id") or ""))
+        receiver = msg_user_map.get(str(m.get("receiver_id") or ""))
         recent_messages.append({
             "id": str(m.get("_id")),
             "sender_name": sender.name if sender else "Unknown Student",
@@ -367,27 +375,33 @@ def user_detail(user_id):
     db = get_db()
     uid = str(user.id)
 
-    # Connections
+    # Connections & Recent Messages (batched user lookup)
     conn_docs = list(db.connections.find({"$or": [{"user1_id": uid}, {"user2_id": uid}]}).limit(20))
+    message_docs = list(db.messages.find(
+        {"$or": [{"sender_id": uid}, {"receiver_id": uid}]}
+    ).sort("created_at", -1).limit(25))
+
+    peer_ids = []
+    for c in conn_docs:
+        peer_ids.append(c["user2_id"] if c["user1_id"] == uid else c["user1_id"])
+    for m in message_docs:
+        peer_ids.append(m["receiver_id"] if m["sender_id"] == uid else m["sender_id"])
+    peer_map = User.get_by_ids(peer_ids)
+
     connections = []
     for c in conn_docs:
         partner_id = c["user2_id"] if c["user1_id"] == uid else c["user1_id"]
-        partner = User.get_by_id(partner_id)
+        partner = peer_map.get(str(partner_id))
         connections.append({
             "id": str(c["_id"]),
             "partner": partner,
             "created_at": c.get("created_at")
         })
 
-    # Recent Messages
-    message_docs = list(db.messages.find(
-        {"$or": [{"sender_id": uid}, {"receiver_id": uid}]}
-    ).sort("created_at", -1).limit(25))
-
     messages = []
     for m in message_docs:
         other_id = m["receiver_id"] if m["sender_id"] == uid else m["sender_id"]
-        other = User.get_by_id(other_id)
+        other = peer_map.get(str(other_id))
         messages.append({
             "id": str(m["_id"]),
             "is_outgoing": m["sender_id"] == uid,
@@ -712,10 +726,21 @@ def connections_list():
     db = get_db()
     conn_docs = list(db.connections.find().sort("created_at", -1).limit(100))
 
+    conn_user_ids = []
+    for c in conn_docs:
+        if c.get("user1_id"):
+            conn_user_ids.append(c.get("user1_id"))
+        if c.get("user2_id"):
+            conn_user_ids.append(c.get("user2_id"))
+    conn_user_map = User.get_by_ids(
+        conn_user_ids,
+        projection={"name": 1, "email": 1, "avatar_seed": 1, "google_picture": 1},
+    )
+
     connections = []
     for c in conn_docs:
-        u1 = User.get_by_id(c.get("user1_id"))
-        u2 = User.get_by_id(c.get("user2_id"))
+        u1 = conn_user_map.get(str(c.get("user1_id") or ""))
+        u2 = conn_user_map.get(str(c.get("user2_id") or ""))
         connections.append({
             "id": str(c["_id"]),
             "user1": u1,
@@ -745,10 +770,18 @@ def messages_list():
     db = get_db()
     msg_docs = list(db.messages.find().sort("created_at", -1).limit(100))
 
+    msg_user_ids = []
+    for m in msg_docs:
+        if m.get("sender_id"):
+            msg_user_ids.append(m.get("sender_id"))
+        if m.get("receiver_id"):
+            msg_user_ids.append(m.get("receiver_id"))
+    msg_user_map = User.get_by_ids(msg_user_ids, projection={"name": 1, "email": 1})
+
     messages = []
     for m in msg_docs:
-        sender = User.get_by_id(m.get("sender_id"))
-        receiver = User.get_by_id(m.get("receiver_id"))
+        sender = msg_user_map.get(str(m.get("sender_id") or ""))
+        receiver = msg_user_map.get(str(m.get("receiver_id") or ""))
         messages.append({
             "id": str(m["_id"]),
             "sender": sender,
@@ -1968,8 +2001,10 @@ def challenges_list():
     """Master overview of Monthly Challenges, enrollment metrics, and refund stats."""
     from models.challenge import MonthlyChallenge, ChallengeEnrollment, ChallengeAssignmentSubmission, RefundClaim
     from models.default_challenge_data import ensure_default_monthly_challenge
-    ensure_default_monthly_challenge()
     challenges = MonthlyChallenge.get_all(active_only=False)
+    if not challenges:
+        ensure_default_monthly_challenge()
+        challenges = MonthlyChallenge.get_all(active_only=False)
     db = get_db()
     
     challenge_stats = {}
@@ -2053,10 +2088,14 @@ def challenge_submissions_list():
     cursor = db.challenge_submissions.find(query).sort("submitted_at", -1)
     raw_submissions = [ChallengeAssignmentSubmission(doc) for doc in cursor]
 
-    # Attach user details
+    # Attach user details (batched)
+    sub_user_map = User.get_by_ids(
+        [sub.user_id for sub in raw_submissions if sub.user_id],
+        projection={"name": 1, "email": 1},
+    )
     submissions = []
     for sub in raw_submissions:
-        u = User.get_by_id(sub.user_id)
+        u = sub_user_map.get(str(sub.user_id or ""))
         sub.student_name = getattr(u, "name", "Student") if u else "Student"
         sub.student_email = getattr(u, "email", "") if u else ""
         submissions.append(sub)
@@ -2124,9 +2163,13 @@ def challenge_refunds_list():
     cursor = db.refund_claims.find(query).sort("submitted_at", -1)
     raw_claims = [RefundClaim(doc) for doc in cursor]
 
+    claim_user_map = User.get_by_ids(
+        [cl.user_id for cl in raw_claims if cl.user_id],
+        projection={"name": 1, "email": 1},
+    )
     claims = []
     for cl in raw_claims:
-        u = User.get_by_id(cl.user_id)
+        u = claim_user_map.get(str(cl.user_id or ""))
         cl.student_name = getattr(u, "name", cl.account_holder_name) if u else cl.account_holder_name
         cl.student_email = getattr(u, "email", "") if u else ""
         claims.append(cl)

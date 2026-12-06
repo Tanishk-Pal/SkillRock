@@ -1173,7 +1173,6 @@ function toggleRecording() {
         showStudioError('Recording error: ' + err.message, false);
     }
 }
-}
 
 async function uploadRecordingToVault(blob) {
     const duration = Math.round((Date.now() - recordStartTime) / 1000);

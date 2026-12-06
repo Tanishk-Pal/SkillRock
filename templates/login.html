@@ -461,67 +461,6 @@
 {% endblock %}
 
 {% block content %}
-<!-- Embedded Styles to Guarantee Perfect Presentation Regardless of Load Context -->
-<style>
-    .simpli-auth-container { max-width: 1080px; margin: 36px auto 60px auto; padding: 0 16px; }
-    .simpli-auth-card { background: rgba(15, 23, 42, 0.9) !important; border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 24px !important; overflow: hidden !important; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05) !important; display: grid !important; grid-template-columns: 1.05fr 1fr !important; min-height: 640px !important; backdrop-filter: blur(16px) !important; }
-    .simpli-form-side { padding: 42px 46px; display: flex; flex-direction: column; justify-content: center; background: rgba(15, 23, 42, 0.98); position: relative; z-index: 2; }
-    .simpli-brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
-    .simpli-brand-logo { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3); border: 1.5px solid rgba(255, 255, 255, 0.15); background: #000000; }
-    .simpli-brand-name { font-size: 1.4rem; font-weight: 800; color: #FFFFFF; line-height: 1.1; letter-spacing: -0.02em; }
-    .simpli-brand-highlight { color: #F59E0B; }
-    .simpli-brand-tag { font-size: 0.72rem; color: #94A3B8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
-    .auth-tab-group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: rgba(10, 14, 26, 0.8); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; margin-bottom: 24px; }
-    .auth-tab-btn { padding: 10px 14px; font-size: 0.88rem; font-weight: 700; border: none; background: transparent; color: #94A3B8; border-radius: 9px; cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); text-align: center; display: flex; align-items: center; justify-content: center; gap: 6px; }
-    .auth-tab-btn:hover { color: #FFFFFF; background: rgba(255, 255, 255, 0.05); }
-    .auth-tab-btn.active { background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); color: #FFFFFF; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4); }
-    .simpli-form-title { font-size: 1.75rem; font-weight: 800; color: #FFFFFF; letter-spacing: -0.02em; margin-bottom: 6px; line-height: 1.2; }
-    .simpli-form-subtitle { font-size: 0.9rem; color: #94A3B8; line-height: 1.5; margin-bottom: 22px; }
-    .btn-google-auth { width: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 18px; font-weight: 700; font-size: 0.94rem; border: 1.5px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #FFFFFF; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); text-decoration: none; cursor: pointer; box-sizing: border-box; }
-    .btn-google-auth:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(99, 102, 241, 0.5); box-shadow: 0 4px 16px rgba(99, 102, 241, 0.25); transform: translateY(-1px); color: #FFFFFF; }
-    .simpli-divider { display: flex; align-items: center; margin: 22px 0; text-align: center; }
-    .simpli-divider::before, .simpli-divider::after { content: ""; flex: 1; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
-    .simpli-divider span { padding: 0 12px; color: #94A3B8; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
-    .form-group-item { margin-bottom: 16px; }
-    .simpli-label { display: block; font-weight: 700; font-size: 0.84rem; color: #E2E8F0; margin-bottom: 6px; }
-    .simpli-input { width: 100%; padding: 12px 14px; border: 1.5px solid rgba(255, 255, 255, 0.12); border-radius: 10px; font-size: 0.94rem; color: #FFFFFF; outline: none; transition: all 0.15s ease; background: #0F172A; font-family: inherit; box-sizing: border-box; }
-    .simpli-input:focus { border-color: #6366F1; box-shadow: 0 0 0 3.5px rgba(99, 102, 241, 0.25); background: #1E293B; }
-    .password-wrap { position: relative; display: flex; align-items: center; }
-    .password-wrap input { padding-right: 44px; }
-    .password-toggle-btn { position: absolute; right: 12px; background: none; border: none; color: #94A3B8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; transition: color 0.15s ease; }
-    .password-toggle-btn:hover { color: #818CF8; }
-    .btn-signin-unified { width: 100%; padding: 13px 20px; font-size: 1rem; font-weight: 700; border-radius: 12px; background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); color: #FFFFFF; border: none; box-shadow: 0 4px 16px rgba(99, 102, 241, 0.4); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); margin-top: 10px; box-sizing: border-box; }
-    .btn-signin-unified:hover { background: linear-gradient(135deg, #4F46E5 0%, #4338CA 100%); box-shadow: 0 6px 22px rgba(99, 102, 241, 0.55); transform: translateY(-2px); }
-    .simpli-reassurance { margin-top: 20px; padding: 14px 16px; background: rgba(10, 14, 26, 0.6); border: 1px dashed rgba(255, 255, 255, 0.12); border-radius: 12px; font-size: 0.8rem; color: #94A3B8; display: flex; flex-direction: column; gap: 8px; }
-    .simpli-hero-side { position: relative; background: radial-gradient(circle at 85% 15%, rgba(99, 102, 241, 0.25) 0%, transparent 60%), radial-gradient(circle at 15% 85%, rgba(245, 158, 11, 0.18) 0%, transparent 50%), linear-gradient(135deg, #0F172A 0%, #1E1B4B 60%, #0B0F19 100%); color: #FFFFFF; padding: 46px 42px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-left: 1px solid rgba(255, 255, 255, 0.08); }
-    .simpli-hero-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; background: rgba(99, 102, 241, 0.2); border: 1px solid rgba(139, 92, 246, 0.4); border-radius: 9999px; font-size: 0.74rem; font-weight: 800; color: #C4B5FD; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 20px; width: fit-content; box-shadow: 0 2px 8px rgba(99, 102, 241, 0.2); }
-    .simpli-hero-headline { font-size: 2.2rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.02em; color: #FFFFFF; margin-bottom: 14px; }
-    .simpli-hero-headline span { background: linear-gradient(135deg, #A78BFA 0%, #818CF8 50%, #60A5FA 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .simpli-hero-lead { font-size: 0.94rem; color: #94A3B8; line-height: 1.6; margin-bottom: 28px; }
-    .simpli-hero-points { display: flex; flex-direction: column; gap: 16px; margin-bottom: 30px; position: relative; z-index: 2; }
-    .simpli-point-item { display: flex; align-items: flex-start; gap: 14px; }
-    .simpli-point-icon { width: 36px; height: 36px; min-width: 36px; border-radius: 10px; background: rgba(99, 102, 241, 0.18); border: 1px solid rgba(99, 102, 241, 0.35); color: #818CF8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
-    .simpli-point-text strong { color: #FFFFFF; font-size: 0.92rem; display: block; margin-bottom: 2px; }
-    .simpli-point-text span { color: #94A3B8; font-size: 0.82rem; line-height: 1.45; display: block; }
-    .simpli-hero-stats { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; border-top: 1px solid rgba(255, 255, 255, 0.1); position: relative; z-index: 2; }
-    .simpli-stat-box { text-align: left; }
-    .simpli-stat-num { font-size: 1.4rem; font-weight: 800; color: #FFFFFF; line-height: 1; margin-bottom: 4px; }
-    .simpli-stat-num span { color: #10B981; }
-    .simpli-stat-lbl { font-size: 0.72rem; color: #94A3B8; text-transform: uppercase; font-weight: 600; letter-spacing: 0.04em; }
-    @media (max-width: 920px) {
-        .simpli-auth-card { grid-template-columns: 1fr !important; border-radius: 18px !important; }
-        .simpli-form-side { order: 1 !important; padding: 32px 24px; }
-        .simpli-hero-side { order: 2 !important; padding: 34px 24px; border-left: none; border-top: 1px solid rgba(255, 255, 255, 0.1); }
-        .simpli-hero-headline { font-size: 1.75rem; }
-    }
-    @media (max-width: 480px) {
-        .simpli-auth-container { margin: 16px auto 36px auto; padding: 0 10px; }
-        .simpli-form-side { padding: 24px 16px; }
-        .simpli-form-title { font-size: 1.5rem; }
-        .simpli-input { font-size: 16px !important; }
-    }
-</style>
-
 <div class="simpli-auth-container">
     <div class="simpli-auth-card">
         <!-- Left Side: Interactive Sign In / Register Form -->

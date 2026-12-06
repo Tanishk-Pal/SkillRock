@@ -883,8 +883,10 @@
     }
 
     function roamAutonomously() {
+        // Disable roaming on mobile/narrow screens so Ski stays cleanly docked above mobile bottom nav
+        if (window.innerWidth <= 768) return;
         // Do not roam if user is interacting, popup is open, or dragging
-        if (!roamingActive || isOpen || isDragging) return;
+        if (!roamingActive || isOpen || isDragging || document.hidden) return;
 
         const nextPos = getNextRoamPosition();
         if (trigger) trigger.classList.add('walking');
@@ -907,6 +909,14 @@
     }
 
     function initPetPosition() {
+        if (window.innerWidth <= 768) {
+            // Let mobile CSS position Ski cleanly above the mobile bottom navigation bar
+            container.style.left = '';
+            container.style.top = '';
+            container.style.right = '';
+            container.style.bottom = '';
+            return;
+        }
         const sphereSize = 64;
         const padding = 22;
         const maxW = Math.max(100, window.innerWidth - sphereSize - padding);
@@ -1133,24 +1143,42 @@
         }
     }
 
-    // 7. Eye Tracking Mouse Movement
-    document.addEventListener('mousemove', function(e) {
-        if (!petEyes || !trigger) return;
+    // 7. Eye Tracking Mouse Movement (rAF-throttled on desktop pointer devices)
+    let eyeTrackPending = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let cachedTriggerCenter = null;
+
+    function refreshTriggerCenter() {
+        if (!trigger) return;
         const rect = trigger.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
+        cachedTriggerCenter = {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+        };
+    }
 
-        const deltaX = e.clientX - centerX;
-        const deltaY = e.clientY - centerY;
-        const dist = Math.hypot(deltaX, deltaY);
-        const angle = Math.atan2(deltaY, deltaX);
-        const maxOffset = 5;
-
-        const offX = Math.cos(angle) * Math.min(dist * 0.04, maxOffset);
-        const offY = Math.sin(angle) * Math.min(dist * 0.04, maxOffset);
-
-        petEyes.style.transform = `translate(${offX}px, ${offY}px)`;
-    });
+    window.addEventListener('resize', () => { cachedTriggerCenter = null; }, { passive: true });
+    document.addEventListener('mousemove', function(e) {
+        if (!petEyes || !trigger || window.innerWidth <= 768) return;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        if (eyeTrackPending) return;
+        eyeTrackPending = true;
+        requestAnimationFrame(() => {
+            eyeTrackPending = false;
+            if (!cachedTriggerCenter || isDragging) refreshTriggerCenter();
+            if (!cachedTriggerCenter) return;
+            const deltaX = lastMouseX - cachedTriggerCenter.x;
+            const deltaY = lastMouseY - cachedTriggerCenter.y;
+            const dist = Math.hypot(deltaX, deltaY);
+            const angle = Math.atan2(deltaY, deltaX);
+            const maxOffset = 5;
+            const offX = Math.cos(angle) * Math.min(dist * 0.04, maxOffset);
+            const offY = Math.sin(angle) * Math.min(dist * 0.04, maxOffset);
+            petEyes.style.transform = `translate(${offX}px, ${offY}px)`;
+        });
+    }, { passive: true });
 
     // 8. Natural Blinking
     function blinkPetEyes() {

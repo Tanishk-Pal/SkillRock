@@ -184,7 +184,38 @@ a:hover {
               box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
               border-color 0.2s ease,
               background-color 0.2s ease;
-  will-change: transform, box-shadow;
+}
+
+@media (hover: hover) {
+  .card:hover,
+  .course-card-custom:hover,
+  .stat-card-pw:hover,
+  .skill-card:hover,
+  .profile-card:hover,
+  .lms-course-card:hover,
+  .student-card:hover {
+    will-change: transform;
+  }
+}
+
+/* Lightweight grid & utility fallbacks (used by courses, challenge, roadmap templates without Bootstrap) */
+.row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+}
+.row.g-4 { gap: 24px; }
+.col-12 { grid-column: span 12 / span 12; min-width: 0; }
+@media (min-width: 768px) {
+  .col-md-6 { grid-column: span 6 / span 6; min-width: 0; }
+}
+@media (min-width: 1024px) {
+  .col-lg-4 { grid-column: span 4 / span 4; min-width: 0; }
+}
+.d-none { display: none !important; }
+@media (min-width: 1024px) {
+  .d-lg-block { display: block !important; }
+  .d-lg-flex { display: flex !important; }
 }
 
 .card:hover,
