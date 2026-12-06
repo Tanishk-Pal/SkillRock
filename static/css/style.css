@@ -198,19 +198,19 @@ a:hover {
   }
 }
 
-/* Lightweight grid & utility fallbacks (used by courses, challenge, roadmap templates without Bootstrap) */
+/* Lightweight grid & utility fallbacks (scoped to .row so standalone CSS Grids keep their own tracks) */
 .row {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 20px;
 }
 .row.g-4 { gap: 24px; }
-.col-12 { grid-column: span 12 / span 12; min-width: 0; }
+.row > .col-12 { grid-column: span 12 / span 12; min-width: 0; }
 @media (min-width: 768px) {
-  .col-md-6 { grid-column: span 6 / span 6; min-width: 0; }
+  .row > .col-md-6 { grid-column: span 6 / span 6; min-width: 0; }
 }
 @media (min-width: 1024px) {
-  .col-lg-4 { grid-column: span 4 / span 4; min-width: 0; }
+  .row > .col-lg-4 { grid-column: span 4 / span 4; min-width: 0; }
 }
 .d-none { display: none !important; }
 @media (min-width: 1024px) {

@@ -220,7 +220,7 @@
 
     <!-- Main Layout: 2 Columns on desktop -->
 
-    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 28px; margin-bottom: 32px;" class="course-layout-grid">
+    <div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 28px; margin-bottom: 32px; align-items: start;" class="course-layout-grid">
 
         
 
@@ -891,83 +891,6 @@
                         </div>
                     </div>
 
-                    <!-- Multi-Video Topic Curriculum Playlist -->
-                    {% set curriculum_lessons = course.effective_lessons %}
-                    {% set can_stream_lessons = current_user.is_authenticated and verify_student_unlock(current_user, 'course', course.id) %}
-                    {% if curriculum_lessons and (course.lessons|length > 0 or course.intro_embed_url) %}
-                    <div id="courseCurriculumPlaylist" style="margin-bottom: 24px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-                            <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 0; display: flex; align-items: center; gap: 8px;">
-                                <i data-lucide="play-square" style="width: 18px; height: 18px; color: var(--primary-action);"></i>
-                                <span>Topic-Wise Video Curriculum</span>
-                            </h3>
-                            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                                {% if curriculum_lessons|length > 1 %}
-                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--text-main); cursor: pointer; padding: 4px 10px; border-radius: 9999px; background: rgba(99,102,241,0.1); border: 1px solid rgba(99,102,241,0.28);">
-                                    <input type="checkbox" id="autoplayNextToggle" checked style="accent-color: #6366F1; width: 14px; height: 14px; cursor: pointer;">
-                                    <span>Autoplay Next</span>
-                                </label>
-                                {% endif %}
-                                <span style="font-size: 0.8rem; color: var(--text-muted);">{{ curriculum_lessons|length }} Video Lesson{{ 's' if curriculum_lessons|length != 1 else '' }}</span>
-                            </div>
-                        </div>
-
-                        {% if course.intro_embed_url %}
-                        <div class="lesson-item-btn" onclick="openCourseIntroPreview(true)" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; cursor: pointer; margin-bottom: 12px; transition: all 0.2s ease;">
-                            <div style="display: flex; align-items: center; gap: 12px;">
-                                <span style="padding: 4px 8px; border-radius: 6px; background: #10B981; color: #FFFFFF; font-size: 0.72rem; font-weight: 800;">FREE INTRO</span>
-                                <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-main);">{{ course.title }} — Course Introduction</div>
-                            </div>
-                            <span style="font-size: 0.78rem; color: #10B981; font-weight: 700;">▶ Watch Intro</span>
-                        </div>
-                        {% endif %}
-
-                        {% for topic_group in curriculum_lessons | groupby('topic') %}
-                        <div style="margin-bottom: 14px; border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden;">
-                            <div style="padding: 10px 14px; background: rgba(99, 102, 241, 0.08); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-                                <strong style="font-size: 0.88rem; color: var(--text-main);">{{ topic_group.grouper }}</strong>
-                                <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">{{ topic_group.list|length }} Lesson{{ 's' if topic_group.list|length != 1 else '' }}</span>
-                            </div>
-                            <div style="display: flex; flex-direction: column;">
-                                {% for les in topic_group.list %}
-                                {% set lp = enrollment.lesson_progress.get(les.id, {}) if (enrollment and enrollment.lesson_progress) else {} %}
-                                {% set is_done = lp.get('completed', False) %}
-                                <div class="lesson-item-btn {% if (enrollment and enrollment.last_lesson_id == les.id) or (not (enrollment and enrollment.last_lesson_id) and loop.first and topic_group.grouper == curriculum_lessons[0].topic) %}active-lesson{% endif %}"
-                                     data-lesson-id="{{ les.id }}"
-                                     data-video-id="{{ les.youtube_video_id }}"
-                                     data-start-seconds="{{ les.start_seconds or 0 }}"
-                                     data-lesson-title="{{ les.title }}"
-                                     onclick="{% if can_stream_lessons %}window.selectCourseLesson && window.selectCourseLesson(this){% else %}document.getElementById('skillrockPlayerFrame').scrollIntoView({behavior:'smooth'}){% endif %}"
-                                     style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border-color); cursor: pointer; background: var(--bg-card); transition: background 0.15s ease;">
-                                    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-                                        <span class="lesson-status-dot" data-lesson-dot="{{ les.id }}" style="width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 0.74rem; font-weight: 800; background: {% if is_done %}#10B981; color: #FFFFFF{% else %}rgba(99,102,241,0.12); color: var(--primary-action){% endif %};">
-                                            {% if is_done %}✓{% else %}{{ les.order }}{% endif %}
-                                        </span>
-                                        <div style="min-width: 0;">
-                                            <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ les.title }}</div>
-                                            {% if les.start_seconds and les.start_seconds > 0 %}
-                                            <div style="font-size: 0.74rem; color: var(--text-muted);">Starts at {{ '%02d:%02d' % (les.start_seconds // 60, les.start_seconds % 60) }}</div>
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                    <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                                        {% if les.duration %}
-                                        <span class="badge" style="background: rgba(99,102,241,0.1); color: var(--primary-action); font-family: monospace; font-size: 0.76rem; font-weight: 700; padding: 3px 8px; border-radius: 6px;">{{ les.duration }}</span>
-                                        {% endif %}
-                                        {% if not can_stream_lessons %}
-                                        <i data-lucide="lock" style="width: 14px; height: 14px; color: #F59E0B;"></i>
-                                        {% else %}
-                                        <i data-lucide="play" style="width: 14px; height: 14px; color: var(--primary-action);"></i>
-                                        {% endif %}
-                                    </div>
-                                </div>
-                                {% endfor %}
-                            </div>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
-
                     <!-- Chapters Playlist (Clickable Video Navigation) -->
                     {% if modules_data and modules_data.chapters %}
                     <div style="margin-bottom: 24px;">
@@ -1545,9 +1468,87 @@
 
 </div>
 
-        <!-- Right Column: Status / Enrolment Sticky Sidebar -->
+        <!-- Right Column: Curriculum Playlist + Status / Enrolment Sticky Sidebar -->
 
-        <div class="course-sidebar-column col-lg-4" style="display: flex; flex-direction: column; gap: 20px;">
+        <div class="course-sidebar-column" style="display: flex; flex-direction: column; gap: 20px; min-width: 0;">
+
+            {% set curriculum_lessons = course.effective_lessons %}
+            {% set can_stream_lessons = current_user.is_authenticated and verify_student_unlock(current_user, 'course', course.id) %}
+            {% if curriculum_lessons and (course.lessons|length > 0 or course.intro_embed_url) %}
+            <div class="card course-curriculum-sidebar-card" id="courseCurriculumPlaylist" style="padding: 18px; border-radius: 14px; border: 1px solid var(--border-color);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                    <h3 style="font-size: 1rem; font-weight: 800; color: var(--text-main); margin: 0; display: flex; align-items: center; gap: 8px;">
+                        <i data-lucide="play-square" style="width: 17px; height: 17px; color: var(--primary-action); flex-shrink: 0;"></i>
+                        <span>Topic-Wise Video Curriculum</span>
+                    </h3>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        {% if curriculum_lessons|length > 1 %}
+                        <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.74rem; font-weight: 700; color: var(--text-main); cursor: pointer; padding: 3px 9px; border-radius: 9999px; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.3);">
+                            <input type="checkbox" id="autoplayNextToggle" checked style="accent-color: #6366F1; width: 13px; height: 13px; cursor: pointer;">
+                            <span>Autoplay Next</span>
+                        </label>
+                        {% endif %}
+                        <span style="font-size: 0.76rem; color: var(--text-muted); font-weight: 600;">{{ curriculum_lessons|length }} Lesson{{ 's' if curriculum_lessons|length != 1 else '' }}</span>
+                    </div>
+                </div>
+
+                {% if course.intro_embed_url %}
+                <div class="lesson-item-btn" onclick="openCourseIntroPreview(true)" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; cursor: pointer; margin-bottom: 10px; transition: all 0.2s ease;">
+                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                        <span style="padding: 3px 7px; border-radius: 6px; background: #10B981; color: #FFFFFF; font-size: 0.68rem; font-weight: 800; flex-shrink: 0;">FREE INTRO</span>
+                        <div style="font-weight: 700; font-size: 0.84rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ course.title }}</div>
+                    </div>
+                    <span style="font-size: 0.74rem; color: #10B981; font-weight: 700; flex-shrink: 0;">▶ Intro</span>
+                </div>
+                {% endif %}
+
+                <div style="max-height: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;">
+                    {% for topic_group in curriculum_lessons | groupby('topic') %}
+                    <div style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; flex-shrink: 0;">
+                        <div style="padding: 8px 12px; background: rgba(99, 102, 241, 0.08); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                            <strong style="font-size: 0.84rem; color: var(--text-main);">{{ topic_group.grouper }}</strong>
+                            <span style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600; flex-shrink: 0;">{{ topic_group.list|length }} Lesson{{ 's' if topic_group.list|length != 1 else '' }}</span>
+                        </div>
+                        <div style="display: flex; flex-direction: column;">
+                            {% for les in topic_group.list %}
+                            {% set lp = enrollment.lesson_progress.get(les.id, {}) if (enrollment and enrollment.lesson_progress) else {} %}
+                            {% set is_done = lp.get('completed', False) %}
+                            <div class="lesson-item-btn {% if (enrollment and enrollment.last_lesson_id == les.id) or (not (enrollment and enrollment.last_lesson_id) and loop.first and topic_group.grouper == curriculum_lessons[0].topic) %}active-lesson{% endif %}"
+                                 data-lesson-id="{{ les.id }}"
+                                 data-video-id="{{ les.youtube_video_id }}"
+                                 data-start-seconds="{{ les.start_seconds or 0 }}"
+                                 data-lesson-title="{{ les.title }}"
+                                 onclick="{% if can_stream_lessons %}window.selectCourseLesson && window.selectCourseLesson(this){% else %}document.getElementById('skillrockPlayerFrame').scrollIntoView({behavior:'smooth'}){% endif %}"
+                                 style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-color); cursor: pointer; background: var(--bg-card); transition: background 0.15s ease;">
+                                <div style="display: flex; align-items: center; gap: 9px; min-width: 0;">
+                                    <span class="lesson-status-dot" data-lesson-dot="{{ les.id }}" style="width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 800; background: {% if is_done %}#10B981; color: #FFFFFF{% else %}rgba(99,102,241,0.12); color: var(--primary-action){% endif %};">
+                                        {% if is_done %}✓{% else %}{{ les.order }}{% endif %}
+                                    </span>
+                                    <div style="min-width: 0;">
+                                        <div style="font-weight: 700; font-size: 0.84rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ les.title }}</div>
+                                        {% if les.start_seconds and les.start_seconds > 0 %}
+                                        <div style="font-size: 0.7rem; color: var(--text-muted);">Starts at {{ '%02d:%02d' % (les.start_seconds // 60, les.start_seconds % 60) }}</div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                    {% if les.duration %}
+                                    <span class="badge" style="background: rgba(99,102,241,0.1); color: var(--primary-action); font-family: monospace; font-size: 0.72rem; font-weight: 700; padding: 2px 6px; border-radius: 5px;">{{ les.duration }}</span>
+                                    {% endif %}
+                                    {% if not can_stream_lessons %}
+                                    <i data-lucide="lock" style="width: 13px; height: 13px; color: #F59E0B;"></i>
+                                    {% else %}
+                                    <i data-lucide="play" style="width: 13px; height: 13px; color: var(--primary-action);"></i>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
 
             <div class="card course-action-card" id="desktopCourseActionCard" style="padding: 24px; border-radius: 14px;">
 
