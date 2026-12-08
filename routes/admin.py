@@ -2592,7 +2592,7 @@ def teachers_list():
     """Renders the Faculty & Teachers management console."""
     db = get_db()
     teacher_docs = list(db.users.find({
-        "$or": [{"role": "teacher"}, {"is_teacher": True}, {"role": "admin"}]
+        "$or": [{"role": "teacher"}, {"role": "hod"}, {"is_teacher": True}, {"is_hod": True}, {"role": "admin"}]
     }).sort("created_at", -1))
     
     teachers = [User(doc) for doc in teacher_docs]
@@ -2615,6 +2615,8 @@ def teachers_assign():
     email = request.form.get("email", "").strip().lower()
     title = request.form.get("teacher_title", "").strip() or "Faculty Educator"
     specialization = request.form.get("specialization", "Python & English")
+    post_role = request.form.get("post_role", "teacher").strip().lower()
+    hod_department = request.form.get("hod_department", "").strip()
 
     if not email or "@" not in email:
         flash("Please provide a valid email address.", "danger")
@@ -2622,14 +2624,17 @@ def teachers_assign():
 
     db = get_db()
     now = datetime.now(timezone.utc)
+    is_hod_post = post_role == "hod"
 
     # 1. Upsert in db.authorized_teachers
     db.authorized_teachers.update_one(
         {"email": email},
         {"$set": {
             "email": email,
-            "title": title,
+            "title": title if title != "Faculty Educator" else ("Head of Department (HOD)" if is_hod_post else "Faculty Educator"),
             "specialization": specialization,
+            "is_hod": is_hod_post,
+            "hod_department": hod_department,
             "appointed_by": getattr(current_user, "email", "admin"),
             "updated_at": now
         }, "$setOnInsert": {"created_at": now}},
@@ -2639,14 +2644,71 @@ def teachers_assign():
     # 2. Update existing user record if already registered
     existing_user = User.get_by_email(email)
     if existing_user:
-        existing_user.role = "teacher" if existing_user.role != "admin" else "admin"
+        if existing_user.role != "admin":
+            existing_user.role = "hod" if is_hod_post else "teacher"
         existing_user._data["is_teacher"] = True
+        if is_hod_post:
+            existing_user._data["is_hod"] = True
+            existing_user.hod_department = hod_department or existing_user.hod_department or existing_user.branch or "All"
+            if title == "Faculty Educator":
+                title = f"HOD ({existing_user.hod_department})"
         existing_user._data["teacher_title"] = title
         existing_user.save()
-        flash(f"🎉 Successfully designated {existing_user.name} ({email}) as Faculty Teacher! They can now log in to edit courses and live batches.", "success")
+        role_label = "HOD (Head of Department)" if is_hod_post else "Faculty Teacher"
+        flash(f"🎉 Successfully designated {existing_user.name} ({email}) as {role_label}!", "success")
     else:
-        flash(f"✅ {email} has been pre-authorized as a Faculty Teacher. As soon as they register or sign in with Google, they will automatically receive full Teacher privileges!", "success")
+        flash(f"✅ {email} has been pre-authorized. As soon as they sign in, they will receive their assigned post!", "success")
 
+    return redirect(url_for("admin.teachers_list"))
+
+
+@admin_bp.route("/hods/assign", methods=["POST"])
+def hods_assign():
+    """Appoints a user as HOD (Head of Department) by email."""
+    if not getattr(current_user, "is_admin", False):
+        flash("Access Denied: Super Administrator privileges required.", "danger")
+        return redirect(url_for("admin.teachers_list"))
+
+    email = request.form.get("email", "").strip().lower()
+    department = request.form.get("hod_department", "").strip() or "CSE"
+    title = request.form.get("teacher_title", "").strip() or f"HOD ({department})"
+    if not email or "@" not in email:
+        flash("Please provide a valid email address.", "danger")
+        return redirect(url_for("admin.teachers_list"))
+
+    target = User.get_by_email(email)
+    if not target:
+        flash("User not found with that email.", "warning")
+        return redirect(url_for("admin.teachers_list"))
+
+    if target.role != "admin":
+        target.role = "hod"
+    target._data["is_hod"] = True
+    target._data["is_teacher"] = True
+    target._data["teacher_title"] = title
+    target.hod_department = department
+    target.save()
+    flash(f"🎓 {target.name} ({email}) appointed as HOD for {department}!", "success")
+    return redirect(url_for("admin.teachers_list"))
+
+
+@admin_bp.route("/hods/remove/<user_id>", methods=["POST"])
+def hods_remove(user_id):
+    """Revokes HOD post from a user."""
+    if not getattr(current_user, "is_admin", False):
+        flash("Access Denied: Super Administrator privileges required.", "danger")
+        return redirect(url_for("admin.teachers_list"))
+
+    target = User.get_by_id(user_id)
+    if not target:
+        flash("User not found.", "warning")
+        return redirect(url_for("admin.teachers_list"))
+
+    target._data["is_hod"] = False
+    if target.role == "hod":
+        target.role = "teacher" if target._data.get("is_teacher") else "student"
+    target.save()
+    flash(f"Revoked HOD post for {target.name}.", "info")
     return redirect(url_for("admin.teachers_list"))
 
 

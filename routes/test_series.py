@@ -226,12 +226,28 @@ def landing():
     from models.academic_assessment import (
         AcademicSubject, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum
     )
+    from routes.teacher import student_matches_assessment
     from models.mongo import get_db
     db = get_db()
     seed_default_academic_curriculum(db)
     CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
-    selected_year = request.args.get("year", "1").strip()
+    is_privileged = (
+        current_user.is_authenticated
+        and (getattr(current_user, "is_admin", False) or getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False))
+    )
+    hod_gate_status = None
+    if current_user.is_authenticated and not is_privileged:
+        raw_status = getattr(current_user, "hod_approval_status", "not_submitted")
+        if raw_status in ("approved", "pending", "rejected"):
+            hod_gate_status = raw_status
+        else:
+            hods_exist = db.users.count_documents({"$or": [{"role": "hod"}, {"is_hod": True}]}, limit=1) > 0
+            if hods_exist:
+                hod_gate_status = raw_status
+
+    default_yr = str(getattr(current_user, "academic_year_num", "") or "1") if (current_user.is_authenticated and not is_privileged) else "1"
+    selected_year = request.args.get("year", default_yr).strip()
     if selected_year not in ["1", "2", "3", "4"]:
         selected_year = "1"
     selected_subject_code = request.args.get("subject", "").strip().upper()
@@ -250,9 +266,14 @@ def landing():
         selected_subject_code = active_subject.code
 
     # All published assessments across the college for prominent top highlight
-    all_published_assessments = CollegeAssessment.find_all({
+    raw_published = CollegeAssessment.find_all({
         "status": {"$in": [CollegeAssessment.STATUS_PUBLISHED, CollegeAssessment.STATUS_SCHEDULED]}
     }, limit=50)
+
+    if current_user.is_authenticated and not is_privileged:
+        all_published_assessments = [a for a in raw_published if student_matches_assessment(current_user, a)[0]]
+    else:
+        all_published_assessments = raw_published
 
     # Active tests count per academic year
     year_test_counts = {"1": 0, "2": 0, "3": 0, "4": 0}
@@ -264,10 +285,14 @@ def landing():
     # Batched lookup of current user's academic assessment attempts (prevents N+1 per test card)
     all_candidate_ids = [str(a.id) for a in all_published_assessments]
     if active_subject:
-        assessments_cursor = CollegeAssessment.find_all({
+        raw_subject_assessments = CollegeAssessment.find_all({
             "subject_id": str(active_subject.id),
             "status": {"$in": [CollegeAssessment.STATUS_PUBLISHED, CollegeAssessment.STATUS_SCHEDULED, CollegeAssessment.STATUS_CLOSED]}
         })
+        if current_user.is_authenticated and not is_privileged:
+            assessments_cursor = [a for a in raw_subject_assessments if student_matches_assessment(current_user, a)[0]]
+        else:
+            assessments_cursor = raw_subject_assessments
         for a in assessments_cursor:
             if str(a.id) not in all_candidate_ids:
                 all_candidate_ids.append(str(a.id))
@@ -338,7 +363,8 @@ def landing():
         selected_subject_code=selected_subject_code,
         subject_assessments=subject_assessments,
         highlighted_campus_tests=highlighted_campus_tests,
-        year_test_counts=year_test_counts
+        year_test_counts=year_test_counts,
+        hod_gate_status=hod_gate_status
     )
 
 

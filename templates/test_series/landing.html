@@ -79,6 +79,37 @@
         </style>
 
         <!-- ========================================================================= -->
+        <!-- HOD VERIFICATION GATE BANNER (IF STUDENT IS NOT YET APPROVED)             -->
+        <!-- ========================================================================= -->
+        {% if hod_gate_status and hod_gate_status != 'approved' %}
+        <div class="ts-section-box" style="background: rgba(15, 23, 42, 0.9); border: 1.5px solid {% if hod_gate_status == 'rejected' %}rgba(239,68,68,0.45){% else %}rgba(245,158,11,0.45){% endif %}; border-radius: 16px; padding: 20px 24px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div>
+                <div style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin-bottom: 4px;">
+                    {% if hod_gate_status == 'rejected' %}
+                    ❌ College Tests Locked — Verification Declined by HOD
+                    {% elif hod_gate_status == 'pending' %}
+                    ⏳ College Tests Locked — Pending HOD Approval
+                    {% else %}
+                    🎓 Complete Academic Profile to Unlock College Tests
+                    {% endif %}
+                </div>
+                <div style="font-size: 0.85rem; color: #CBD5E1;">
+                    {% if hod_gate_status == 'rejected' %}
+                    Your HOD declined your academic verification. You can continue using SkillRock courses and challenges, or update your details to resubmit.
+                    {% elif hod_gate_status == 'pending' %}
+                    Your Name, Year, Semester, and Branch have been sent to <strong>{{ current_user.assigned_hod_name or 'your assigned HOD' }}</strong>. Teacher-scheduled tests unlock as soon as approved.
+                    {% else %}
+                    Submit your Name, Year, Semester, Branch, and Assigned HOD so your faculty tests can be unlocked for your class.
+                    {% endif %}
+                </div>
+            </div>
+            <a href="{{ url_for('profile.academic_setup') }}" class="btn btn-primary btn-sm" style="font-weight: 700; white-space: nowrap;">
+                {% if hod_gate_status == 'pending' %}View / Edit Academic Profile{% else %}Complete Academic Profile &rarr;{% endif %}
+            </a>
+        </div>
+        {% endif %}
+
+        <!-- ========================================================================= -->
         <!-- TOP HIGHLIGHT: LIVE & PUBLISHED FACULTY TESTS READY TO ATTEMPT           -->
         <!-- ========================================================================= -->
         {% if highlighted_campus_tests %}

@@ -803,7 +803,7 @@
 
                             {% endif %}
 
-                            {% if current_user.is_teacher or current_user.is_admin %}
+                            {% if current_user.is_teacher or current_user.is_hod or current_user.is_admin %}
 
                             <a href="{{ url_for('teacher.assessments_dashboard') }}" class="pw-dropdown-item" role="menuitem" style="color: #A5B4FC;">
 
@@ -947,7 +947,7 @@
 
                 </a>
 
-                {% if current_user.is_authenticated and (current_user.is_teacher or current_user.is_admin) %}
+                {% if current_user.is_authenticated and (current_user.is_teacher or current_user.is_hod or current_user.is_admin) %}
                 <a href="{{ url_for('teacher.assessments_dashboard') }}"
                    class="pw-nav-item {% if request.endpoint and 'teacher.' in request.endpoint %}active{% endif %}">
                     <i data-lucide="graduation-cap" style="color: #A5B4FC;"></i>

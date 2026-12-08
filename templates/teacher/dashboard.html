@@ -95,6 +95,16 @@
             <span style="background: #F59E0B; color: #0F172A; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 9999px;">{{ pending_evaluations }}</span>
             {% endif %}
         </a>
+        {% if current_user.is_hod or current_user.is_admin %}
+        <a href="{{ url_for('teacher.assessments_dashboard', tab='approvals') }}" 
+           style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; {% if active_tab == 'approvals' %}background: #10B981; color: #0F172A;{% else %}color: #94A3B8; background: rgba(255,255,255,0.04);{% endif %}">
+            <i data-lucide="user-check" style="width: 16px; height: 16px;"></i>
+            <span>Student Approvals (HOD)</span>
+            {% if pending_hod_students > 0 %}
+            <span style="background: #EF4444; color: #FFFFFF; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 9999px;">{{ pending_hod_students }}</span>
+            {% endif %}
+        </a>
+        {% endif %}
     </div>
 
     <!-- TAB 1: OVERVIEW & ACTIVE TESTS -->
@@ -340,6 +350,89 @@
                     {% else %}
                     <tr>
                         <td colspan="7" style="text-align: center; padding: 32px; color: #94A3B8;">No student submissions recorded yet.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- TAB 4: HOD STUDENT APPROVALS -->
+    {% if active_tab == 'approvals' and (current_user.is_hod or current_user.is_admin) %}
+    <div style="background: var(--bg-card, #1E293B); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 24px; margin-bottom: 30px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+            <div>
+                <div style="font-size: 1.15rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+                    <i data-lucide="user-check" style="color: #10B981; width: 20px; height: 20px;"></i>
+                    <span>HOD Student Verification Desk</span>
+                </div>
+                <div style="font-size: 0.82rem; color: #94A3B8; margin-top: 2px;">
+                    Review students assigned to you. Approved students can attempt tests matching their Year, Semester, and Branch.
+                </div>
+            </div>
+            <span style="background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.78rem; font-weight: 700; padding: 4px 12px; border-radius: 999px;">
+                {{ pending_hod_students }} Pending Review
+            </span>
+        </div>
+
+        <div style="overflow-x: auto;">
+            <table class="table" style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+                <thead>
+                    <tr style="border-bottom: 1.5px solid rgba(255,255,255,0.08); text-align: left; color: #94A3B8;">
+                        <th style="padding: 12px;">Student Name &amp; Email</th>
+                        <th style="padding: 12px;">Year &amp; Semester</th>
+                        <th style="padding: 12px;">Branch</th>
+                        <th style="padding: 12px;">Status</th>
+                        <th style="padding: 12px; text-align: right;">Decision</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for stu in hod_students %}
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                        <td style="padding: 12px;">
+                            <div style="font-weight: 700; color: #FFFFFF;">{{ stu.name or 'Student' }}</div>
+                            <div style="font-size: 0.76rem; color: #94A3B8; font-family: monospace;">{{ stu.email }}</div>
+                        </td>
+                        <td style="padding: 12px; color: #E2E8F0; font-weight: 600;">
+                            {{ stu.year or '—' }} {% if stu.semester %}&bull; Sem {{ stu.semester }}{% endif %}
+                        </td>
+                        <td style="padding: 12px;">
+                            <span style="background: rgba(99,102,241,0.15); color: #A5B4FC; font-size: 0.76rem; font-weight: 700; padding: 3px 9px; border-radius: 6px;">
+                                {{ stu.branch or '—' }}
+                            </span>
+                        </td>
+                        <td style="padding: 12px;">
+                            {% if stu.hod_approval_status == 'approved' %}
+                            <span style="background: rgba(16,185,129,0.15); color: #34D399; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">✅ Approved</span>
+                            {% elif stu.hod_approval_status == 'rejected' %}
+                            <span style="background: rgba(239,68,68,0.15); color: #F87171; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">❌ Rejected</span>
+                            {% else %}
+                            <span style="background: rgba(245,158,11,0.15); color: #FBBF24; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">⏳ Pending</span>
+                            {% endif %}
+                        </td>
+                        <td style="padding: 12px; text-align: right;">
+                            <div style="display: inline-flex; gap: 6px; align-items: center;">
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                    <input type="hidden" name="decision" value="approve">
+                                    <button type="submit" class="btn btn-sm" style="background: rgba(16,185,129,0.18); color: #34D399; border: 1px solid rgba(16,185,129,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px;">
+                                        Accept
+                                    </button>
+                                </form>
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                    <input type="hidden" name="decision" value="reject">
+                                    <button type="submit" class="btn btn-sm" style="background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px;">
+                                        Reject
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" style="text-align: center; padding: 32px; color: #94A3B8;">
+                            No student verification requests assigned to you yet.
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>

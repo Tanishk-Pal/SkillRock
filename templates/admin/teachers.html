@@ -45,6 +45,24 @@
 
             <div>
                 <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                    Post / Role
+                </label>
+                <select name="post_role" style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
+                    <option value="teacher">Faculty Teacher</option>
+                    <option value="hod">HOD (Head of Department)</option>
+                </select>
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                    Branch / Department (For HOD)
+                </label>
+                <input type="text" name="hod_department" placeholder="e.g. CSE, IT, ECE, All"
+                       style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                     Specialization
                 </label>
                 <select name="specialization" style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
@@ -107,6 +125,10 @@
                                 {% if t.is_admin %}
                                     <span style="background: rgba(245, 158, 11, 0.15); color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.3); font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; width: fit-content;">
                                         👑 Super Administrator
+                                    </span>
+                                {% elif t.is_hod %}
+                                    <span style="background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; width: fit-content;">
+                                        🎓 HOD ({{ t.hod_department or 'Department' }})
                                     </span>
                                 {% else %}
                                     <span style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; width: fit-content;">

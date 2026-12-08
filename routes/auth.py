@@ -300,6 +300,10 @@ def google_callback():
             flash(f"Signed in as {user.name} via Google. Enrolled in '{course.title}'!", "success")
             return redirect(target_url)
 
+    if getattr(user, "needs_academic_onboarding", False):
+        flash(f"Welcome, {user.name}! Please complete your Academic Profile (Year, Semester, Branch & HOD) to unlock college tests.", "info")
+        return redirect(url_for("profile.academic_setup", next=next_url or ""))
+
     if not user.has_interests:
         flash(f"Welcome to Skill Rock, {user.name}! Pick your study interests to customize your learning feed.", "success")
         return redirect(url_for("learning.onboarding_interests"))
@@ -419,12 +423,17 @@ def login():
             if not safe_next or any(x in str(safe_next).lower() for x in ["login", "register", "signin", "auth", "dashboard"]):
                 if getattr(user, "is_admin", False):
                     next_page = url_for("admin.admin_dashboard")
+                elif getattr(user, "needs_academic_onboarding", False):
+                    next_page = url_for("profile.academic_setup")
                 elif not user.has_interests:
                     next_page = url_for("learning.onboarding_interests")
                 else:
                     next_page = url_for("learning.courses_list")
             else:
-                next_page = safe_next
+                if getattr(user, "needs_academic_onboarding", False):
+                    next_page = url_for("profile.academic_setup", next=safe_next)
+                else:
+                    next_page = safe_next
             return redirect(next_page)
         else:
             # New user sign-in flow -> Automatically create account & log in!
@@ -475,6 +484,10 @@ def login():
                         target_url = f"{base_url}{sep}player=1#skillrockPlayerFrame"
                     return redirect(target_url)
                 return redirect(safe_next)
+
+            if getattr(new_user, "needs_academic_onboarding", False):
+                flash(f"Welcome to Skill Rock, {new_user.name}! (+{welcome_xp} Welcome XP) Complete your Academic Profile to verify with your HOD.", "success")
+                return redirect(url_for("profile.academic_setup", next=safe_next or ""))
 
             if safe_next and not any(x in str(safe_next).lower() for x in ["login", "register", "signin", "auth", "dashboard"]):
                 return redirect(safe_next)

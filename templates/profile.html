@@ -12,8 +12,32 @@
                 <div>
                     <h1 style="font-size: 1.6rem; margin-bottom: 2px;">{{ user.name }}</h1>
                     <div style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 6px;">
-                        {{ user.branch }} • {{ user.year }} • {{ user.college }}
+                        {{ user.branch or 'Branch Not Set' }} • {{ user.year or 'Year Not Set' }}{% if user.semester %} • Sem {{ user.semester }}{% endif %}{% if user.college %} • {{ user.college }}{% endif %}
                     </div>
+                    {% if is_own_profile and not (user.is_admin or user.is_teacher or user.is_hod) %}
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                        {% if user.hod_approval_status == 'approved' %}
+                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
+                            ✅ HOD Verified ({{ user.assigned_hod_name or 'HOD' }})
+                        </span>
+                        {% elif user.hod_approval_status == 'pending' %}
+                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(245,158,11,0.15); color: #FBBF24; border: 1px solid rgba(245,158,11,0.3);">
+                            ⏳ Pending HOD Approval ({{ user.assigned_hod_name or 'HOD' }})
+                        </span>
+                        {% elif user.hod_approval_status == 'rejected' %}
+                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.3);">
+                            ❌ Declined by HOD
+                        </span>
+                        {% else %}
+                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(99,102,241,0.15); color: #A5B4FC; border: 1px solid rgba(99,102,241,0.3);">
+                            🎓 Academic Verification Needed
+                        </span>
+                        {% endif %}
+                        <a href="{{ url_for('profile.academic_setup') }}" style="font-size: 0.76rem; font-weight: 700; color: #38BDF8; text-decoration: none;">
+                            Update Academic / HOD Details &rarr;
+                        </a>
+                    </div>
+                    {% endif %}
                     <div style="display: flex; align-items: center; gap: 12px; font-size: 0.85rem;">
                         <span style="font-weight: 600; color: var(--primary-blue);">
                             {{ user.level_name }} ({{ user.xp }} XP)

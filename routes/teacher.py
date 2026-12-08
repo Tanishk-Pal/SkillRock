@@ -32,13 +32,60 @@ from services.question_importer import (
 teacher_bp = Blueprint("teacher", __name__, url_prefix="/teacher")
 
 def _require_teacher_or_admin():
-    """Enforces strict backend role-based access control for teacher functionality."""
+    """Enforces strict backend role-based access control for teacher/HOD functionality."""
     if not current_user.is_authenticated:
-        flash("Please log in with teacher or administrator credentials to access this area.", "warning")
+        flash("Please log in with teacher, HOD, or administrator credentials to access this area.", "warning")
         abort(401)
-    if not (getattr(current_user, "is_teacher", False) or getattr(current_user, "is_admin", False)):
-        flash("Access Denied: Teacher or Administrator privileges required.", "danger")
+    if not (getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        flash("Access Denied: Teacher, HOD, or Administrator privileges required.", "danger")
         abort(403)
+
+
+def student_matches_assessment(user, assessment):
+    """
+    Returns (allowed: bool, reason: str) checking HOD approval + Year/Semester/Branch match.
+    Teachers, HODs, and Admins always have access.
+    """
+    if not user or not getattr(user, "is_authenticated", False):
+        return False, "Please sign in to access college examinations."
+    if getattr(user, "is_admin", False) or getattr(user, "is_teacher", False) or getattr(user, "is_hod", False):
+        return True, ""
+
+    status = getattr(user, "hod_approval_status", "not_submitted")
+    if status == "rejected":
+        reason = getattr(user, "hod_rejection_reason", "") or "Please update your academic details and resubmit."
+        return False, f"Your academic verification was declined by HOD ({reason}). Only regular SkillRock courses are available."
+    if status == "pending":
+        return False, f"Your academic verification is pending approval from {getattr(user, 'assigned_hod_name', '') or 'your HOD'}. College tests unlock once approved."
+    if status != "approved":
+        db = get_db()
+        hods_exist = db.users.count_documents({"$or": [{"role": "hod"}, {"is_hod": True}]}, limit=1) > 0
+        if hods_exist:
+            return False, "Please complete your Academic Profile (Year, Semester, Branch & HOD) to unlock college tests."
+        return True, ""
+
+    # Year matching
+    u_year = getattr(user, "academic_year_num", None)
+    if u_year and getattr(assessment, "academic_year", None):
+        import re as _re
+        m_yr = _re.search(r"([1-4])", str(assessment.academic_year))
+        if m_yr and int(m_yr.group(1)) != int(u_year):
+            return False, f"This test is for Year {m_yr.group(1)} students. You are registered in Year {u_year}."
+
+    # Semester matching
+    u_sem = getattr(user, "semester", None)
+    a_sem = getattr(assessment, "semester", None)
+    if u_sem and a_sem and int(a_sem) > 0 and int(a_sem) != int(u_sem):
+        return False, f"This test is for Semester {a_sem} students. You are registered in Semester {u_sem}."
+
+    # Branch matching (skip if assessment department is All / General)
+    u_branch = str(getattr(user, "branch", "") or "").strip().lower()
+    a_dept = str(getattr(assessment, "department", "") or "").strip().lower()
+    if u_branch and a_dept and a_dept not in ("all", "general", "all branches", "b.tech"):
+        if a_dept != u_branch:
+            return False, f"This test is restricted to {assessment.department} branch students."
+
+    return True, ""
 
 
 # ==============================================================================
@@ -82,6 +129,22 @@ def assessments_dashboard():
 
     active_tab = request.args.get("tab", "overview").strip().lower()
 
+    # HOD / Admin Student Approval Queue
+    hod_students = []
+    pending_hod_students = 0
+    if getattr(current_user, "is_hod", False) or is_adm:
+        stu_query = {"hod_approval_status": {"$in": ["pending", "approved", "rejected"]}}
+        if not is_adm:
+            stu_query["assigned_hod_id"] = str(current_user.id)
+        stu_docs = list(db.users.find(stu_query).sort("updated_at", -1))
+        # Sort pending first
+        order_map = {"pending": 0, "rejected": 1, "approved": 2}
+        hod_students = sorted(
+            [User(d) for d in stu_docs],
+            key=lambda u: order_map.get(getattr(u, "hod_approval_status", "pending"), 3)
+        )
+        pending_hod_students = sum(1 for u in hod_students if getattr(u, "hod_approval_status", "") == "pending")
+
     return render_template(
         "teacher/dashboard.html",
         tests=all_tests,
@@ -95,8 +158,47 @@ def assessments_dashboard():
         pending_evaluations=pending_evaluations,
         published_results=published_results,
         attempts=all_attempts[:15],
+        hod_students=hod_students,
+        pending_hod_students=pending_hod_students,
         active_tab=active_tab
     )
+
+
+@teacher_bp.route("/hod/students/<user_id>/decision", methods=["POST"])
+@login_required
+def hod_student_decision(user_id):
+    """Allows an HOD (or Admin) to accept or reject a student's academic verification."""
+    if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        flash("Access Denied: HOD or Administrator privileges required.", "danger")
+        abort(403)
+
+    student = User.get_by_id(user_id)
+    if not student:
+        flash("Student record not found.", "warning")
+        return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
+
+    if not getattr(current_user, "is_admin", False) and str(student.assigned_hod_id) != str(current_user.id):
+        flash("You can only review students assigned to you.", "danger")
+        return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
+
+    decision = request.form.get("decision", "").strip().lower()
+    reason = request.form.get("reason", "").strip()
+    if decision == "approve":
+        student.hod_approval_status = "approved"
+        student.hod_rejection_reason = ""
+        student.hod_reviewed_at = datetime.now(timezone.utc)
+        student.save()
+        flash(f"✅ Approved {student.name} ({student.year}, Sem {student.semester}, {student.branch}) for college tests!", "success")
+    elif decision == "reject":
+        student.hod_approval_status = "rejected"
+        student.hod_rejection_reason = reason or "Academic details rejected by HOD."
+        student.hod_reviewed_at = datetime.now(timezone.utc)
+        student.save()
+        flash(f"❌ Declined {student.name}. They can still access regular SkillRock courses, but not college tests.", "info")
+    else:
+        flash("Invalid decision action.", "warning")
+
+    return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
 
 
 # ==============================================================================
@@ -1022,6 +1124,11 @@ def student_take_assessment(assessment_slug):
     assessment = CollegeAssessment.get_by_slug(assessment_slug)
     if not assessment or assessment.status == CollegeAssessment.STATUS_DRAFT:
         flash("The requested examination is not available.", "danger")
+        return redirect(url_for("test_series.landing"))
+
+    allowed, gate_reason = student_matches_assessment(current_user, assessment)
+    if not allowed:
+        flash(gate_reason, "warning")
         return redirect(url_for("test_series.landing"))
 
     # Check if student already has an active in-progress attempt

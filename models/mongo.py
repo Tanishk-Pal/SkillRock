@@ -459,6 +459,17 @@ class User(UserMixin):
         self.college = self._data.get("college", "")
         self.branch = self._data.get("branch", "")
         self.year = self._data.get("year", "")
+        try:
+            raw_sem = self._data.get("semester")
+            self.semester = int(raw_sem) if raw_sem not in (None, "", 0, "0") else None
+        except Exception:
+            self.semester = None
+        self.assigned_hod_id = str(self._data.get("assigned_hod_id", "") or "")
+        self.assigned_hod_name = self._data.get("assigned_hod_name", "") or ""
+        self.hod_approval_status = self._data.get("hod_approval_status", "not_submitted") or "not_submitted"
+        self.hod_department = self._data.get("hod_department", "") or ""
+        self.hod_reviewed_at = self._data.get("hod_reviewed_at")
+        self.hod_rejection_reason = self._data.get("hod_rejection_reason", "") or ""
         self.bio = self._data.get("bio", "")
         self.avatar_seed = self._data.get("avatar_seed", "")
         try:
@@ -495,8 +506,30 @@ class User(UserMixin):
         )
 
     @property
+    def is_hod(self):
+        return self.role == "hod" or bool(self._data.get("is_hod", False))
+
+    @property
     def can_manage_courses(self):
-        return self.is_admin or self.is_teacher
+        return self.is_admin or self.is_teacher or self.is_hod
+
+    @property
+    def academic_year_num(self):
+        import re as _re
+        m = _re.search(r"([1-4])", str(self.year or ""))
+        return int(m.group(1)) if m else None
+
+    @property
+    def needs_academic_onboarding(self):
+        if self.is_admin or self.is_teacher or self.is_hod:
+            return False
+        return not (
+            bool(str(self.name or "").strip())
+            and bool(self.academic_year_num)
+            and bool(self.semester)
+            and bool(str(self.branch or "").strip())
+            and bool(str(self.assigned_hod_id or "").strip())
+        )
 
     @property
     def is_authenticated(self):
@@ -751,6 +784,13 @@ class User(UserMixin):
         self._data["college"] = self.college
         self._data["branch"] = self.branch
         self._data["year"] = self.year
+        self._data["semester"] = self.semester
+        self._data["assigned_hod_id"] = self.assigned_hod_id
+        self._data["assigned_hod_name"] = self.assigned_hod_name
+        self._data["hod_approval_status"] = self.hod_approval_status
+        self._data["hod_department"] = self.hod_department
+        self._data["hod_reviewed_at"] = self.hod_reviewed_at
+        self._data["hod_rejection_reason"] = self.hod_rejection_reason
         self._data["bio"] = self.bio
         self._data["avatar_seed"] = self.avatar_seed
         self._data["google_id"] = self.google_id
@@ -760,6 +800,7 @@ class User(UserMixin):
         self._data["google_token_expiry"] = self.google_token_expiry
         self._data["role"] = getattr(self, "role", "student")
         self._data["is_teacher"] = bool(self.role in ["teacher", "admin"] or self._data.get("is_teacher", False))
+        self._data["is_hod"] = bool(self.role == "hod" or self._data.get("is_hod", False))
         self._data["teacher_title"] = getattr(self, "teacher_title", self._data.get("teacher_title", ""))
         self._data["is_banned"] = bool(getattr(self, "is_banned", False))
         self._data["ban_reason"] = getattr(self, "ban_reason", "")
