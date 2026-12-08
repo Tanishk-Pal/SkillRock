@@ -154,6 +154,59 @@ class QuestionImporterAndPoolTestCase(unittest.TestCase):
         bad_res = extract_questions_from_gemini_link("https://example.com/not-gemini")
         self.assertFalse(bad_res["success"])
 
+    def test_vertical_excel_and_multiline_cell_formats(self):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        # Replicate teacher vertical layout from user's screenshot + stray '=' cell
+        ws.append(["Q1)", "What is string in C++?"])
+        ws.append(["", "Option 1) Datatype"])
+        ws.append(["", "Option 2) Character"])
+        ws.append(["", "Option 3) Quiz"])
+        ws.append(["", "Option 4) Header"])
+        ws.append(["", "Answer: Option 1"])
+        ws.append(["", "", "", "", "="])
+        # Second question in single multi-line cell
+        ws.append(["2. Which keyword exits a loop in Python?\nA) stop\nB) break\nC) exit\nD) return\nAnswer: B"])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        qs = parse_excel_or_csv(buf.getvalue(), "teacher_custom.xlsx")
+        self.assertEqual(len(qs), 2)
+        self.assertEqual(qs[0]["question_text"], "What is string in C++?")
+        self.assertEqual([o["text"] for o in qs[0]["options"]], ["Datatype", "Character", "Quiz", "Header"])
+        self.assertEqual(qs[0]["correct_answers"], ["opt_1"])
+        self.assertEqual(qs[1]["question_text"], "Which keyword exits a loop in Python?")
+        self.assertEqual(qs[1]["correct_answers"], ["opt_2"])
+
+    def test_gemini_noise_filtering_and_private_app_url(self):
+        # Private /app/ URL should cleanly guide to public /share/ or paste fallback
+        priv = extract_questions_from_gemini_link("https://gemini.google.com/app/e50dc13ffbe883a3")
+        self.assertFalse(priv["success"])
+        self.assertTrue(priv.get("needs_paste"))
+
+        # HTML containing Google prompt-template noise inside <script> must NOT leak as questions
+        noisy_html = """
+        <html><body><main>No public turns here</main>
+        <script>
+        var boot = "1. Identify the latest state of the Topic: Look through the topic context to identify it\\u0027s latest state.\\n2. Greeting: Based on bullet 1 above\\n- Thoughtful check-in\\n- Progress celebration";
+        </script>
+        <script>
+        AF_initDataCallback({key: 'ds:0', data: ["1. What is the output of print(2 ** 3)?\\nA) 6\\nB) 8\\nC) 9\\nD) 5\\nAnswer: B"]});
+        </script>
+        </body></html>
+        """
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.url = "https://gemini.google.com/share/test123"
+        mock_resp.text = noisy_html
+        with patch("services.question_importer.requests.get", return_value=mock_resp):
+            res = extract_questions_from_gemini_link("https://gemini.google.com/share/test123")
+        self.assertTrue(res["success"])
+        self.assertEqual(len(res["questions"]), 1)
+        self.assertEqual(res["questions"][0]["question_text"], "What is the output of print(2 ** 3)?")
+        self.assertEqual(res["questions"][0]["correct_answers"], ["opt_2"])
+
     def test_teacher_import_endpoints(self):
         self._login_as(self.teacher)
         tpl_resp = self.client.get("/teacher/questions/import-template")

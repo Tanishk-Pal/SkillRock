@@ -748,6 +748,12 @@
             setBulkImportStatus('No questions were found to import.', true);
             return;
         }
+        // Remove untouched blank placeholder cards before appending imported questions
+        questionItems = questionItems.filter(q => {
+            const hasText = (q.question_text || '').trim().length > 0;
+            const hasOptionText = Array.isArray(q.options) && q.options.some(o => (o.text || '').trim().length > 0);
+            return hasText || hasOptionText;
+        });
         const optIds = ['a', 'b', 'c', 'd', 'e', 'f'];
         importedList.forEach(item => {
             const qType = (item.question_type || 'mcq').toLowerCase() === 'paragraph' ? 'paragraph' : 'mcq';
