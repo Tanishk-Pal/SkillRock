@@ -8,6 +8,7 @@ Automated + Manual Grading Engine, and Performance Analytics.
 import json
 import csv
 import io
+import random
 import subprocess
 import sys
 import urllib.parse
@@ -20,6 +21,13 @@ from models.academic_assessment import (
     AcademicSubject, AcademicQuestion, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum, IST
 )
 from models.mongo import get_db, _to_obj_id, slugify, User
+from services.question_importer import (
+    parse_excel_or_csv,
+    generate_sample_excel_bytes,
+    parse_docx_questions,
+    extract_questions_with_gemini,
+    extract_questions_from_gemini_link,
+)
 
 teacher_bp = Blueprint("teacher", __name__, url_prefix="/teacher")
 
@@ -261,11 +269,19 @@ def assessment_create():
             except Exception:
                 questions_data = []
 
+        try:
+            questions_per_student = max(0, int(request.form.get("questions_per_student") or 0))
+        except (TypeError, ValueError):
+            questions_per_student = 0
+
         # If teacher built custom questions, auto-calculate total marks from questions
         if questions_data:
             computed_q_marks = sum(float(q.get("marks", 1.0)) for q in questions_data)
             if computed_q_marks > 0:
-                total_marks = computed_q_marks
+                if questions_per_student > 0 and len(questions_data) > questions_per_student:
+                    total_marks = round((computed_q_marks / len(questions_data)) * questions_per_student, 2)
+                else:
+                    total_marks = computed_q_marks
 
         # Selected questions from question bank (backward compatibility)
         selected_q_ids = request.form.getlist("question_ids")
@@ -293,6 +309,7 @@ def assessment_create():
             "start_datetime": start_datetime,
             "end_datetime": end_datetime,
             "max_attempts": max_attempts,
+            "questions_per_student": questions_per_student,
             "status": status,
             "result_published": False,
             "question_ids": selected_q_ids,
@@ -383,6 +400,11 @@ def assessment_edit(aid):
         except Exception:
             end_datetime = assessment.end_datetime or (start_datetime + timedelta(days=7))
 
+        try:
+            questions_per_student = max(0, int(request.form.get("questions_per_student") or 0))
+        except (TypeError, ValueError):
+            questions_per_student = 0
+
         # Google Forms style questions JSON
         questions_json_raw = request.form.get("questions_json", "").strip()
         if questions_json_raw:
@@ -391,7 +413,10 @@ def assessment_edit(aid):
                 assessment.questions_data = questions_data
                 computed_q_marks = sum(float(q.get("marks", 1.0)) for q in questions_data)
                 if computed_q_marks > 0:
-                    total_marks = computed_q_marks
+                    if questions_per_student > 0 and len(questions_data) > questions_per_student:
+                        total_marks = round((computed_q_marks / len(questions_data)) * questions_per_student, 2)
+                    else:
+                        total_marks = computed_q_marks
             except Exception:
                 pass
 
@@ -434,6 +459,7 @@ def assessment_edit(aid):
         assessment.start_datetime = start_datetime
         assessment.end_datetime = end_datetime
         assessment.max_attempts = max_attempts
+        assessment.questions_per_student = questions_per_student
         assessment.status = status
 
         assessment.save()
@@ -852,7 +878,7 @@ def _evaluate_academic_attempt(attempt, assessment=None):
             attempt.save()
             return attempt
 
-    questions = assessment.questions
+    questions = attempt.resolve_questions(assessment)
     total_score = 0.0
     max_score = 0.0
     correct_count = 0
@@ -1051,6 +1077,16 @@ def student_take_assessment(assessment_slug):
         # Create new verified attempt with server-side authoritative deadline
         now = datetime.now(timezone.utc)
         deadline = now + timedelta(minutes=assessment.duration_minutes)
+
+        pool_ids = [str(q.id) for q in assessment.questions]
+        q_limit = int(getattr(assessment, "questions_per_student", 0) or 0)
+        if q_limit > 0 and len(pool_ids) > q_limit:
+            assigned_question_ids = random.sample(pool_ids, q_limit)
+        elif (assessment.integrity_settings or {}).get("randomize_questions") and len(pool_ids) > 1:
+            assigned_question_ids = random.sample(pool_ids, len(pool_ids))
+        else:
+            assigned_question_ids = pool_ids
+
         active_attempt = CollegeAssessmentAttempt({
             "user_id": str(current_user.id),
             "user_name": student_name,
@@ -1068,6 +1104,7 @@ def student_take_assessment(assessment_slug):
             "started_at": now,
             "duration_minutes": assessment.duration_minutes,
             "deadline_at": deadline,
+            "assigned_question_ids": assigned_question_ids,
             "responses": {},
             "integrity_events": []
         }).save()
@@ -1080,7 +1117,7 @@ def student_take_assessment(assessment_slug):
             return redirect(url_for("teacher.student_assessment_result", attempt_id=active_attempt.id))
         return redirect(url_for("test_series.landing"))
 
-    questions_payload = [q.to_dict(include_solutions=False) for q in assessment.questions]
+    questions_payload = [q.to_dict(include_solutions=False) for q in active_attempt.resolve_questions(assessment)]
 
     return render_template(
         "teacher/exam_room.html",
@@ -1231,11 +1268,102 @@ def student_assessment_result(attempt_id):
         flash("The results for this assessment have not been published yet by your department faculty.", "info")
         return redirect(url_for("test_series.landing"))
 
-    questions = assessment.questions if assessment else []
+    questions = attempt.resolve_questions(assessment) if assessment else []
 
     return render_template(
         "teacher/exam_result.html",
         attempt=attempt,
         assessment=assessment,
         questions=questions
+    )
+
+
+@teacher_bp.route("/questions/import", methods=["POST"])
+@login_required
+def import_questions_bulk():
+    """Import questions from Excel/CSV, MS Word (.docx), Gemini share link, or pasted text."""
+    _require_teacher_or_admin()
+
+    uploaded = request.files.get("file")
+    gemini_url = (request.form.get("gemini_url") or "").strip()
+    raw_text = (request.form.get("raw_text") or "").strip()
+
+    if not uploaded and not gemini_url and not raw_text and request.is_json:
+        payload = request.get_json(silent=True) or {}
+        gemini_url = (payload.get("gemini_url") or "").strip()
+        raw_text = (payload.get("raw_text") or "").strip()
+
+    try:
+        if uploaded and uploaded.filename:
+            filename = uploaded.filename.lower()
+            file_bytes = uploaded.read()
+            if not file_bytes:
+                return jsonify({"success": False, "error": "Uploaded file is empty."}), 400
+            if filename.endswith((".xlsx", ".xlsm", ".csv")):
+                questions = parse_excel_or_csv(file_bytes, uploaded.filename)
+                source = "excel" if filename.endswith((".xlsx", ".xlsm")) else "csv"
+            elif filename.endswith(".docx"):
+                questions = parse_docx_questions(file_bytes)
+                source = "docx"
+            else:
+                return jsonify({
+                    "success": False,
+                    "error": "Unsupported file type. Please upload .xlsx, .csv, or .docx."
+                }), 400
+            if not questions:
+                return jsonify({
+                    "success": False,
+                    "error": "No valid questions found in file. Download the Excel template or check formatting."
+                }), 400
+            return jsonify({"success": True, "questions": questions, "count": len(questions), "source": source})
+
+        if gemini_url:
+            result = extract_questions_from_gemini_link(gemini_url)
+            if not result.get("success"):
+                return jsonify({
+                    "success": False,
+                    "error": result.get("error") or "Could not extract questions from Gemini link.",
+                    "questions": []
+                }), 400
+            questions = result.get("questions", [])
+            return jsonify({
+                "success": True,
+                "questions": questions,
+                "count": len(questions),
+                "source": "gemini_link",
+                "warning": result.get("warning"),
+            })
+
+        if raw_text:
+            questions = extract_questions_with_gemini(raw_text)
+            if not questions:
+                return jsonify({
+                    "success": False,
+                    "error": "Could not detect any MCQ or structured questions in the pasted text."
+                }), 400
+            return jsonify({
+                "success": True,
+                "questions": questions,
+                "count": len(questions),
+                "source": "text",
+            })
+
+        return jsonify({
+            "success": False,
+            "error": "Please upload a file (.xlsx, .csv, .docx), paste a Gemini share link, or paste question text."
+        }), 400
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Import failed: {exc}"}), 400
+
+
+@teacher_bp.route("/questions/import-template", methods=["GET"])
+@login_required
+def download_questions_import_template():
+    """Download a pre-formatted Excel (.xlsx) template for bulk question importing."""
+    _require_teacher_or_admin()
+    data = generate_sample_excel_bytes()
+    return Response(
+        data,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=skillrock_questions_template.xlsx"},
     )

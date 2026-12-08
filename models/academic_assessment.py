@@ -359,6 +359,7 @@ class CollegeAssessment:
         self.start_datetime = self._data.get("start_datetime")
         self.end_datetime = self._data.get("end_datetime")
         self.max_attempts = int(self._data.get("max_attempts", 1))
+        self.questions_per_student = int(self._data.get("questions_per_student") or 0)
         self.status = self._data.get("status", self.STATUS_PUBLISHED)
         self.result_published = bool(self._data.get("result_published", False))
         self.result_publish_date = self._data.get("result_publish_date")
@@ -470,6 +471,7 @@ class CollegeAssessment:
             "start_datetime": self.start_datetime,
             "end_datetime": self.end_datetime,
             "max_attempts": self.max_attempts,
+            "questions_per_student": self.questions_per_student,
             "status": self.status,
             "result_published": self.result_published,
             "result_publish_date": self.result_publish_date,
@@ -588,6 +590,7 @@ class CollegeAssessmentAttempt:
         self.deadline_at = self._data.get("deadline_at") or (self.started_at + timedelta(minutes=self.duration_minutes))
         self.submitted_at = self._data.get("submitted_at")
         self.time_taken_seconds = int(self._data.get("time_taken_seconds", 0))
+        self.assigned_question_ids = [str(qid) for qid in (self._data.get("assigned_question_ids") or [])]
 
         # Stored responses: question_id -> {"answer": ..., "marked_for_review": bool, "saved_at": ...}
         self.responses = self._data.get("responses", {}) or {}
@@ -673,6 +676,17 @@ class CollegeAssessmentAttempt:
         self.save()
         return True, self.warning_count, cancelled
 
+    def resolve_questions(self, assessment):
+        """Return the exact questions assigned to this student attempt, or all assessment questions."""
+        if not assessment:
+            return []
+        pool = assessment.questions
+        if not self.assigned_question_ids:
+            return pool
+        by_id = {str(q.id): q for q in pool}
+        resolved = [by_id[qid] for qid in self.assigned_question_ids if qid in by_id]
+        return resolved if resolved else pool
+
     def save(self):
         database = get_db()
         self.updated_at = datetime.now(timezone.utc)
@@ -695,6 +709,7 @@ class CollegeAssessmentAttempt:
             "deadline_at": self.deadline_at,
             "submitted_at": self.submitted_at,
             "time_taken_seconds": self.time_taken_seconds,
+            "assigned_question_ids": self.assigned_question_ids,
             "responses": self.responses,
             "integrity_events": self.integrity_events,
             "warning_count": self.warning_count,

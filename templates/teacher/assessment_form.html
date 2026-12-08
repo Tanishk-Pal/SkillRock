@@ -130,6 +130,16 @@
                     <input type="number" step="0.5" name="passing_marks" value="{{ assessment.passing_marks|round(1) if assessment else 12 }}" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
                 </div>
 
+                <div>
+                    <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                        Questions Per Student (Random Pool)
+                    </label>
+                    <input type="number" min="0" id="questionsPerStudentInput" name="questions_per_student" value="{{ assessment.questions_per_student if assessment and assessment.questions_per_student else 0 }}" oninput="updateSummaryBadges()" placeholder="0 = All Questions" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                    <div style="font-size: 0.72rem; color: #64748B; margin-top: 4px;">
+                        e.g. Upload 100 questions &amp; set <code>20</code> to give each student 20 random questions (<code>0</code> = all).
+                    </div>
+                </div>
+
                 <div style="grid-column: 1 / -1;">
                     <label style="display: block; font-size: 0.78rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                         Examination Instructions &amp; Syllabus Coverage
@@ -214,6 +224,50 @@
                         <span>+ Add Paragraph Question</span>
                     </button>
                 </div>
+            </div>
+
+            <!-- Smart Bulk Import Bar (Excel / CSV / Word / Gemini Chat Link) -->
+            <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(99, 102, 241, 0.28); border-radius: 12px; padding: 14px 16px; margin-top: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="font-size: 0.9rem; font-weight: 800; color: #E2E8F0;">⚡ Fast Bulk Question Importer</span>
+                        <span style="font-size: 0.72rem; color: #94A3B8; background: rgba(99,102,241,0.14); padding: 2px 8px; border-radius: 999px;">Excel &bull; CSV &bull; Word (.docx) &bull; Gemini Share Link</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <a href="{{ url_for('teacher.download_questions_import_template') }}" style="font-size: 0.76rem; font-weight: 700; color: #38BDF8; text-decoration: none; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08);">
+                            ⬇ Sample Excel (.xlsx)
+                        </a>
+                        <button type="button" onclick="togglePasteTextFallback()" class="btn btn-sm" style="font-size: 0.76rem; font-weight: 700; color: #CBD5E1; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.04); padding: 5px 10px; border-radius: 8px;">
+                            📋 Paste Text / Chat
+                        </button>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; align-items: center;">
+                    <label style="display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #0B1220; border: 1px dashed rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 8px 12px; cursor: pointer; margin: 0;">
+                        <span style="font-size: 0.8rem; font-weight: 700; color: #34D399;">📄 Upload Excel (.xlsx/.csv) or Word (.docx)</span>
+                        <input type="file" id="bulkQuestionFileInput" accept=".xlsx,.xlsm,.csv,.docx" onchange="bulkImportFile(this)" style="display: none;">
+                        <span style="font-size: 0.72rem; font-weight: 800; color: #0F172A; background: #34D399; padding: 3px 9px; border-radius: 6px;">Choose File</span>
+                    </label>
+
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                        <input type="url" id="geminiShareUrlInput" placeholder="Paste Gemini share link (https://gemini.google.com/share/...)" class="form-control" style="background: #0B1220; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; flex: 1;">
+                        <button type="button" id="geminiExtractBtn" onclick="bulkImportGeminiLink()" class="btn btn-sm" style="background: linear-gradient(135deg, #8B5CF6, #6366F1); color: #FFFFFF; border: none; padding: 8px 14px; font-weight: 700; border-radius: 10px; white-space: nowrap;">
+                            ✨ Extract Link
+                        </button>
+                    </div>
+                </div>
+
+                <div id="pasteTextFallbackBox" style="display: none; margin-top: 10px;">
+                    <textarea id="bulkRawTextInput" rows="4" placeholder="Paste Gemini chat output or numbered MCQs here (e.g. 1. Question... A) ... B) ... Answer: A)" class="form-control" style="background: #0B1220; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 10px 12px; font-size: 0.82rem; width: 100%;"></textarea>
+                    <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+                        <button type="button" onclick="bulkImportRawText()" class="btn btn-sm" style="background: #3B82F6; color: #FFFFFF; border: none; padding: 6px 14px; font-weight: 700; border-radius: 8px;">
+                            Parse &amp; Add Questions
+                        </button>
+                    </div>
+                </div>
+
+                <div id="bulkImportStatus" style="display: none; margin-top: 8px; font-size: 0.8rem; font-weight: 600; padding: 7px 11px; border-radius: 8px;"></div>
             </div>
 
             <!-- Dynamic Google Forms Question Cards Container -->
@@ -640,16 +694,170 @@
     function updateSummaryBadges() {
         const totalCount = questionItems.length;
         const totalMarks = questionItems.reduce((acc, q) => acc + (parseFloat(q.marks) || 0), 0);
-        
+        const perStudentInput = document.getElementById('questionsPerStudentInput');
+        const perStudent = perStudentInput ? (parseInt(perStudentInput.value, 10) || 0) : 0;
+
         const qBadge = document.getElementById('builderTotalQuestionsBadge');
         const mBadge = document.getElementById('builderTotalMarksBadge');
-        if (qBadge) qBadge.innerText = `${totalCount} Question${totalCount !== 1 ? 's' : ''}`;
-        if (mBadge) mBadge.innerText = `${totalMarks} Marks`;
+        if (qBadge) {
+            qBadge.innerText = (perStudent > 0 && totalCount > perStudent)
+                ? `${totalCount} Pool (${perStudent}/student)`
+                : `${totalCount} Question${totalCount !== 1 ? 's' : ''}`;
+        }
+
+        const effectiveMarks = (perStudent > 0 && totalCount > perStudent && totalCount > 0)
+            ? Math.round((totalMarks / totalCount) * perStudent * 100) / 100
+            : totalMarks;
+        if (mBadge) mBadge.innerText = `${effectiveMarks} Marks`;
 
         // Automatically update the main Total Marks field if teacher hasn't manually decoupled it
         const mainMarksInput = document.getElementById('mainTotalMarks');
-        if (mainMarksInput && totalMarks > 0) {
-            mainMarksInput.value = totalMarks;
+        if (mainMarksInput && effectiveMarks > 0) {
+            mainMarksInput.value = effectiveMarks;
+        }
+    }
+
+    function setBulkImportStatus(msg, isError, isWarning) {
+        const box = document.getElementById('bulkImportStatus');
+        if (!box) return;
+        box.style.display = 'block';
+        box.innerText = msg;
+        if (isError) {
+            box.style.background = 'rgba(239, 68, 68, 0.14)';
+            box.style.color = '#FCA5A5';
+            box.style.border = '1px solid rgba(239, 68, 68, 0.35)';
+        } else if (isWarning) {
+            box.style.background = 'rgba(245, 158, 11, 0.14)';
+            box.style.color = '#FCD34D';
+            box.style.border = '1px solid rgba(245, 158, 11, 0.35)';
+        } else {
+            box.style.background = 'rgba(16, 185, 129, 0.14)';
+            box.style.color = '#6EE7B7';
+            box.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+        }
+    }
+
+    function togglePasteTextFallback() {
+        const el = document.getElementById('pasteTextFallbackBox');
+        if (!el) return;
+        el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function appendImportedQuestions(importedList, warningMsg) {
+        if (!Array.isArray(importedList) || importedList.length === 0) {
+            setBulkImportStatus('No questions were found to import.', true);
+            return;
+        }
+        const optIds = ['a', 'b', 'c', 'd', 'e', 'f'];
+        importedList.forEach(item => {
+            const qType = (item.question_type || 'mcq').toLowerCase() === 'paragraph' ? 'paragraph' : 'mcq';
+            const rawOpts = Array.isArray(item.options) ? item.options : [];
+            const opts = rawOpts.map((o, idx) => {
+                if (typeof o === 'object' && o !== null) {
+                    return { id: String(o.id || optIds[idx] || `opt_${idx}`), text: String(o.text || '') };
+                }
+                return { id: optIds[idx] || `opt_${idx}`, text: String(o || '') };
+            });
+            let correctAnswers = Array.isArray(item.correct_answers) ? item.correct_answers.map(x => String(x).toLowerCase()) : [];
+            if (qType === 'mcq' && opts.length > 0 && correctAnswers.length === 0) {
+                correctAnswers = [opts[0].id];
+            }
+            questionItems.push({
+                id: 'q_' + Date.now() + '_' + Math.floor(Math.random() * 100000),
+                question_type: qType,
+                question_text: item.question_text || '',
+                marks: parseFloat(item.marks) || 1.0,
+                options: qType === 'mcq' ? (opts.length ? opts : [{ id: 'a', text: '' }, { id: 'b', text: '' }]) : [],
+                correct_answers: correctAnswers,
+                model_answer: item.model_answer || ''
+            });
+        });
+        renderAllQuestions();
+        const msg = warningMsg
+            ? `✅ Imported ${importedList.length} questions (${warningMsg})`
+            : `✅ Imported ${importedList.length} questions into the paper builder!`;
+        setBulkImportStatus(msg, false, Boolean(warningMsg));
+    }
+
+    async function bulkImportFile(inputEl) {
+        const file = inputEl && inputEl.files && inputEl.files[0];
+        if (!file) return;
+        setBulkImportStatus(`⏳ Parsing "${file.name}"...`, false, false);
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+            const resp = await fetch('{{ url_for("teacher.import_questions_bulk") }}', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                setBulkImportStatus(data.error || 'Failed to import file.', true);
+            } else {
+                appendImportedQuestions(data.questions, data.warning);
+            }
+        } catch (err) {
+            setBulkImportStatus('Network error while uploading file.', true);
+        } finally {
+            inputEl.value = '';
+        }
+    }
+
+    async function bulkImportGeminiLink() {
+        const urlInput = document.getElementById('geminiShareUrlInput');
+        const btn = document.getElementById('geminiExtractBtn');
+        const url = urlInput ? urlInput.value.trim() : '';
+        if (!url) {
+            setBulkImportStatus('Please paste a Gemini share link first.', true);
+            return;
+        }
+        setBulkImportStatus('⏳ Analyzing Gemini link & extracting questions...', false, false);
+        if (btn) btn.disabled = true;
+        try {
+            const resp = await fetch('{{ url_for("teacher.import_questions_bulk") }}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ gemini_url: url })
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                setBulkImportStatus(data.error || 'Could not extract from Gemini link. Try "Paste Text / Chat".', true);
+                const fallback = document.getElementById('pasteTextFallbackBox');
+                if (fallback) fallback.style.display = 'block';
+            } else {
+                appendImportedQuestions(data.questions, data.warning);
+                if (urlInput) urlInput.value = '';
+            }
+        } catch (err) {
+            setBulkImportStatus('Network error while fetching Gemini link.', true);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function bulkImportRawText() {
+        const textEl = document.getElementById('bulkRawTextInput');
+        const rawText = textEl ? textEl.value.trim() : '';
+        if (!rawText) {
+            setBulkImportStatus('Please paste question text first.', true);
+            return;
+        }
+        setBulkImportStatus('⏳ Parsing pasted questions...', false, false);
+        try {
+            const resp = await fetch('{{ url_for("teacher.import_questions_bulk") }}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ raw_text: rawText })
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                setBulkImportStatus(data.error || 'Could not detect questions in pasted text.', true);
+            } else {
+                appendImportedQuestions(data.questions, data.warning);
+                if (textEl) textEl.value = '';
+            }
+        } catch (err) {
+            setBulkImportStatus('Network error while parsing text.', true);
         }
     }
 
