@@ -133,16 +133,7 @@ def assessments_dashboard():
     hod_students = []
     pending_hod_students = 0
     if getattr(current_user, "is_hod", False) or is_adm:
-        stu_query = {"hod_approval_status": {"$in": ["pending", "approved", "rejected"]}}
-        if not is_adm:
-            stu_query["assigned_hod_id"] = str(current_user.id)
-        stu_docs = list(db.users.find(stu_query).sort("updated_at", -1))
-        # Sort pending first
-        order_map = {"pending": 0, "rejected": 1, "approved": 2}
-        hod_students = sorted(
-            [User(d) for d in stu_docs],
-            key=lambda u: order_map.get(getattr(u, "hod_approval_status", "pending"), 3)
-        )
+        hod_students = _get_hod_matched_students(db, current_user)
         pending_hod_students = sum(1 for u in hod_students if getattr(u, "hod_approval_status", "") == "pending")
 
     return render_template(
@@ -164,6 +155,75 @@ def assessments_dashboard():
     )
 
 
+def _hod_can_review_student(hod_user, student):
+    """Checks whether an Admin or HOD owns/matches a student's College & Branch."""
+    if getattr(hod_user, "is_admin", False):
+        return True
+    if not getattr(hod_user, "is_hod", False):
+        return False
+    if str(getattr(student, "assigned_hod_id", "") or "") == str(hod_user.id):
+        return True
+    hc = (getattr(hod_user, "hod_college", "") or "all").strip().lower()
+    hb = (getattr(hod_user, "hod_department", "") or "all").strip().lower()
+    sc = (getattr(student, "college", "") or "").strip().lower()
+    sb = (getattr(student, "branch", "") or "").strip().lower()
+    c_match = hc in ("", "all", "all colleges") or (sc and sc == hc)
+    b_match = hb in ("", "all", "all branches") or (sb and sb == hb)
+    return bool(c_match and b_match)
+
+
+def _get_hod_matched_students(db, hod_user):
+    """Fetches all submitted students matched to this HOD (by College+Branch or assigned_hod_id)."""
+    stu_docs = list(db.users.find({"hod_approval_status": {"$in": ["pending", "approved", "rejected"]}}).sort("updated_at", -1))
+    matched = [u for u in (User(d) for d in stu_docs) if _hod_can_review_student(hod_user, u)]
+    order_map = {"pending": 0, "rejected": 1, "approved": 2}
+    return sorted(matched, key=lambda u: order_map.get(getattr(u, "hod_approval_status", "pending"), 3))
+
+
+@teacher_bp.route("/hod/students/export", methods=["GET"])
+@login_required
+def export_hod_students_excel():
+    """Exports the HOD's matched student verification list as an Excel (.xlsx) sheet."""
+    if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        abort(403)
+    import openpyxl
+
+    db = get_db()
+    students = _get_hod_matched_students(db, current_user)
+    filter_year = (request.args.get("year") or "").strip().lower()
+    filter_branch = (request.args.get("branch") or "").strip().lower()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "HOD Student Sheet"
+    ws.append(["Name", "Email", "College", "Academic Year", "Semester", "Branch", "Verification Status", "Reviewed At"])
+    for stu in students:
+        if filter_year and filter_year not in str(stu.year or "").lower():
+            continue
+        if filter_branch and filter_branch != str(stu.branch or "").strip().lower():
+            continue
+        reviewed_str = stu.hod_reviewed_at.strftime("%Y-%m-%d %H:%M") if getattr(stu, "hod_reviewed_at", None) else ""
+        ws.append([
+            stu.name or "",
+            stu.email or "",
+            stu.college or "",
+            stu.year or "",
+            f"Sem {stu.semester}" if stu.semester else "",
+            stu.branch or "",
+            (stu.hod_approval_status or "pending").title(),
+            reviewed_str,
+        ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return Response(
+        buf.getvalue(),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=skillrock_hod_students.xlsx"},
+    )
+
+
 @teacher_bp.route("/hod/students/<user_id>/decision", methods=["POST"])
 @login_required
 def hod_student_decision(user_id):
@@ -177,8 +237,8 @@ def hod_student_decision(user_id):
         flash("Student record not found.", "warning")
         return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
 
-    if not getattr(current_user, "is_admin", False) and str(student.assigned_hod_id) != str(current_user.id):
-        flash("You can only review students assigned to you.", "danger")
+    if not _hod_can_review_student(current_user, student):
+        flash("You can only review students in your assigned College & Branch.", "danger")
         return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
 
     decision = request.form.get("decision", "").strip().lower()

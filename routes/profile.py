@@ -123,48 +123,70 @@ def edit_profile():
     return render_template("edit_profile.html", user=current_user)
 
 
+def _find_matching_hod(db, college, branch):
+    """Automatically locates the best-matching HOD for a student's College + Branch."""
+    hod_docs = list(db.users.find({"$or": [{"role": "hod"}, {"is_hod": True}]}))
+    c_low = (college or "").strip().lower()
+    b_low = (branch or "").strip().lower()
+    best_user = None
+    best_score = -1
+    for d in hod_docs:
+        h = User(d)
+        hc = (h.hod_college or "all").strip().lower()
+        hb = (h.hod_department or "all").strip().lower()
+        c_match = (hc == c_low) or (hc in ("", "all", "all colleges"))
+        b_match = (hb == b_low) or (hb in ("", "all", "all branches"))
+        if not (c_match and b_match):
+            continue
+        score = (2 if hc == c_low else 0) + (2 if hb == b_low else 0)
+        if score > best_score:
+            best_score = score
+            best_user = h
+    return best_user
+
+
 @profile_bp.route("/profile/academic-setup", methods=["GET", "POST"])
 @login_required
 def academic_setup():
-    """Post-login student academic profile setup (Name, Year, Semester, Branch, Assigned HOD)."""
+    """Post-login student academic profile setup (Name, College, Year, Semester, Branch)."""
     from models.mongo import get_db
     db = get_db()
-    hod_docs = list(db.users.find({"$or": [{"role": "hod"}, {"is_hod": True}]}).sort("name", 1))
-    hods = [User(d) for d in hod_docs]
     next_url = (request.form.get("next") or request.args.get("next") or "").strip()
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
+        college_sel = request.form.get("college", "").strip()
+        custom_college = request.form.get("custom_college", "").strip()
+        college = custom_college if college_sel == "Other" else college_sel
         year = request.form.get("year", "").strip()
         branch = request.form.get("branch", "").strip()
-        assigned_hod_id = request.form.get("assigned_hod_id", "").strip()
         try:
             semester = int(request.form.get("semester") or 0)
         except (TypeError, ValueError):
             semester = 0
 
-        if not name or not year or not branch or semester < 1 or semester > 8:
-            flash("Please fill in your Name, Year, Semester (1-8), and Branch.", "warning")
-            return render_template("academic_setup.html", user=current_user, hods=hods, next_url=next_url)
+        if not name or not college or not year or not branch or semester < 1 or semester > 8:
+            flash("Please fill in your Name, College, Year, Semester (1-8), and Branch.", "warning")
+            return render_template("academic_setup.html", user=current_user, next_url=next_url)
 
-        hod_user = User.get_by_id(assigned_hod_id) if assigned_hod_id else None
-        if not hod_user or not (hod_user.is_hod or hod_user.is_admin):
-            flash("Please select a valid HOD for verification.", "warning")
-            return render_template("academic_setup.html", user=current_user, hods=hods, next_url=next_url)
+        matched_hod = _find_matching_hod(db, college, branch)
+        new_hod_id = str(matched_hod.id) if matched_hod else ""
+        new_hod_name = matched_hod.name if matched_hod else f"HOD ({college} - {branch})"
 
-        # Reset approval to pending whenever academic identity or assigned HOD changes
+        # Reset approval to pending whenever academic identity changes
         changed = (
-            current_user.year != year
+            current_user.college != college
+            or current_user.year != year
             or current_user.semester != semester
             or current_user.branch != branch
-            or current_user.assigned_hod_id != str(hod_user.id)
         )
         current_user.name = name
+        current_user.college = college
         current_user.year = year
         current_user.semester = semester
         current_user.branch = branch
-        current_user.assigned_hod_id = str(hod_user.id)
-        current_user.assigned_hod_name = hod_user.name
+        current_user.assigned_hod_id = new_hod_id
+        current_user.assigned_hod_name = new_hod_name
         if changed or current_user.hod_approval_status in ("not_submitted", "rejected", ""):
             current_user.hod_approval_status = "pending"
             current_user.hod_rejection_reason = ""
@@ -172,7 +194,7 @@ def academic_setup():
         current_user.save()
 
         flash(
-            f"✅ Academic profile saved and sent to HOD {hod_user.name} for verification!",
+            f"✅ Academic profile saved! Automatically routed to {new_hod_name} for verification.",
             "success",
         )
         if next_url and next_url.startswith("/") and not next_url.startswith("//"):
@@ -181,7 +203,7 @@ def academic_setup():
             return redirect(url_for("learning.onboarding_interests"))
         return redirect(url_for("profile.profile"))
 
-    return render_template("academic_setup.html", user=current_user, hods=hods, next_url=next_url)
+    return render_template("academic_setup.html", user=current_user, next_url=next_url)
 
 
 @profile_bp.route("/skills/quick-setup", methods=["POST"])

@@ -12,14 +12,14 @@
             <div>
                 <h1 style="font-size: 1.35rem; font-weight: 800; margin: 0;">Complete Academic Profile</h1>
                 <p style="font-size: 0.85rem; color: var(--text-secondary); margin: 2px 0 0;">
-                    Required for HOD verification to unlock your Year &amp; Branch College Tests and Activities.
+                    Your details are automatically routed to your College &amp; Branch HOD for test verification.
                 </p>
             </div>
         </div>
 
         {% if user.hod_approval_status == 'pending' %}
         <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #FCD34D; border-radius: 10px; padding: 10px 14px; font-size: 0.84rem; font-weight: 600; margin-bottom: 16px;">
-            ⏳ Your details are currently <strong>Pending Approval</strong> from <strong>{{ user.assigned_hod_name or 'your assigned HOD' }}</strong>.
+            ⏳ Your details are currently <strong>Pending Approval</strong> from <strong>{{ user.assigned_hod_name or 'your Department HOD' }}</strong>.
         </div>
         {% elif user.hod_approval_status == 'approved' %}
         <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6EE7B7; border-radius: 10px; padding: 10px 14px; font-size: 0.84rem; font-weight: 600; margin-bottom: 16px;">
@@ -31,6 +31,9 @@
         </div>
         {% endif %}
 
+        {% set known_colleges = ['Bansal College Of Engineering', 'Bansal Institute Of Science & Technology'] %}
+        {% set is_other_college = user.college and (user.college not in known_colleges) %}
+
         <form method="POST" action="{{ url_for('profile.academic_setup') }}" style="display: flex; flex-direction: column; gap: 16px;">
             <input type="hidden" name="next" value="{{ next_url or '' }}">
 
@@ -40,6 +43,22 @@
                 </label>
                 <input type="text" name="name" required value="{{ user.name }}" placeholder="Enter your full name"
                        class="form-control" style="width: 100%; padding: 11px 14px; border-radius: 10px;">
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
+                    College / Institute *
+                </label>
+                <select name="college" id="collegeSelect" required onchange="toggleCustomCollege(this.value)" class="form-control" style="width: 100%; padding: 11px 14px; border-radius: 10px;">
+                    <option value="">-- Select Your College --</option>
+                    <option value="Bansal College Of Engineering" {% if user.college == 'Bansal College Of Engineering' %}selected{% endif %}>Bansal College Of Engineering</option>
+                    <option value="Bansal Institute Of Science & Technology" {% if user.college == 'Bansal Institute Of Science & Technology' %}selected{% endif %}>Bansal Institute Of Science &amp; Technology</option>
+                    <option value="Other" {% if is_other_college %}selected{% endif %}>Other College (Enter Name)</option>
+                </select>
+                <div id="customCollegeWrap" style="display: {{ 'block' if is_other_college else 'none' }}; margin-top: 8px;">
+                    <input type="text" name="custom_college" id="customCollegeInput" value="{{ user.college if is_other_college else '' }}" placeholder="Enter your full college / institute name"
+                           class="form-control" style="width: 100%; padding: 11px 14px; border-radius: 10px;">
+                </div>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
@@ -80,32 +99,27 @@
                 </select>
             </div>
 
-            <div>
-                <label style="display: block; font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
-                    Assign HOD (Head of Department) *
-                </label>
-                <select name="assigned_hod_id" required class="form-control" style="width: 100%; padding: 11px 14px; border-radius: 10px;">
-                    <option value="">-- Select Your HOD --</option>
-                    {% for h in hods %}
-                    <option value="{{ h.id }}" {% if user.assigned_hod_id == h.id %}selected{% endif %}>
-                        {{ h.name }} ({{ h.hod_department or h.branch or 'HOD' }} — {{ h.email }})
-                    </option>
-                    {% endfor %}
-                </select>
-                {% if not hods %}
-                <div style="font-size: 0.78rem; color: #F59E0B; margin-top: 6px;">
-                    No HOD accounts are configured yet. Ask your Admin to assign an HOD in the Faculty Console.
-                </div>
-                {% endif %}
-            </div>
-
             <div style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 6px;">
                 <a href="{{ url_for('learning.courses_list') }}" class="btn btn-secondary btn-sm">Skip to Courses for Now</a>
                 <button type="submit" class="btn btn-primary" style="font-weight: 700; padding: 10px 22px;">
-                    Save &amp; Submit to HOD
+                    Save &amp; Submit for Verification
                 </button>
             </div>
         </form>
     </div>
 </div>
+<script>
+function toggleCustomCollege(val) {
+    const wrap = document.getElementById('customCollegeWrap');
+    const inp = document.getElementById('customCollegeInput');
+    if (!wrap || !inp) return;
+    if (val === 'Other') {
+        wrap.style.display = 'block';
+        inp.required = true;
+    } else {
+        wrap.style.display = 'none';
+        inp.required = false;
+    }
+}
+</script>
 {% endblock %}

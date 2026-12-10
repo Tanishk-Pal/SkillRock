@@ -468,6 +468,7 @@ class User(UserMixin):
         self.assigned_hod_name = self._data.get("assigned_hod_name", "") or ""
         self.hod_approval_status = self._data.get("hod_approval_status", "not_submitted") or "not_submitted"
         self.hod_department = self._data.get("hod_department", "") or ""
+        self.hod_college = self._data.get("hod_college", "") or ""
         self.hod_reviewed_at = self._data.get("hod_reviewed_at")
         self.hod_rejection_reason = self._data.get("hod_rejection_reason", "") or ""
         self.bio = self._data.get("bio", "")
@@ -525,10 +526,10 @@ class User(UserMixin):
             return False
         return not (
             bool(str(self.name or "").strip())
+            and bool(str(self.college or "").strip())
             and bool(self.academic_year_num)
             and bool(self.semester)
             and bool(str(self.branch or "").strip())
-            and bool(str(self.assigned_hod_id or "").strip())
         )
 
     @property
@@ -789,6 +790,7 @@ class User(UserMixin):
         self._data["assigned_hod_name"] = self.assigned_hod_name
         self._data["hod_approval_status"] = self.hod_approval_status
         self._data["hod_department"] = self.hod_department
+        self._data["hod_college"] = self.hod_college
         self._data["hod_reviewed_at"] = self.hod_reviewed_at
         self._data["hod_rejection_reason"] = self.hod_rejection_reason
         self._data["bio"] = self.bio
@@ -879,6 +881,38 @@ class User(UserMixin):
         return user
 
     @classmethod
+    def _sync_authorized_faculty_doc(cls, db, doc):
+        """Auto-promotes a pre-authorized Teacher or HOD record and persists it."""
+        if not doc or doc.get("role") == "admin":
+            return doc
+        email_low = (doc.get("email") or "").strip().lower()
+        if not email_low:
+            return doc
+        auth_t = db.authorized_teachers.find_one({"email": email_low})
+        if not auth_t:
+            return doc
+        is_hod_auth = bool(auth_t.get("is_hod")) or ("hod" in str(auth_t.get("title") or "").lower())
+        needs_sync = (not doc.get("is_teacher")) or (is_hod_auth and not doc.get("is_hod"))
+        if not needs_sync:
+            return doc
+        updates = {
+            "role": "hod" if is_hod_auth else "teacher",
+            "is_teacher": True,
+            "is_hod": is_hod_auth,
+        }
+        if auth_t.get("title"):
+            updates["teacher_title"] = auth_t.get("title")
+        if auth_t.get("hod_department"):
+            updates["hod_department"] = auth_t.get("hod_department")
+        if auth_t.get("hod_college"):
+            updates["hod_college"] = auth_t.get("hod_college")
+        doc.update(updates)
+        if doc.get("_id"):
+            db[cls.collection_name].update_one({"_id": doc["_id"]}, {"$set": updates})
+            cls._user_cache.pop(str(doc["_id"]), None)
+        return doc
+
+    @classmethod
     def get_by_id(cls, user_id):
         if not user_id:
             return None
@@ -891,13 +925,7 @@ class User(UserMixin):
 
         db = get_db()
         doc = db[cls.collection_name].find_one({"_id": _to_obj_id(user_id)})
-        if doc and doc.get("role") != "admin" and not doc.get("is_teacher"):
-            auth_t = db.authorized_teachers.find_one({"email": doc.get("email", "").lower()})
-            if auth_t:
-                doc["role"] = "teacher"
-                doc["is_teacher"] = True
-                if auth_t.get("title"):
-                    doc["teacher_title"] = auth_t.get("title")
+        doc = cls._sync_authorized_faculty_doc(db, doc)
         user_obj = cls(doc) if doc else None
         if user_obj:
             cls._user_cache[uid_str] = (now, user_obj)
@@ -940,13 +968,7 @@ class User(UserMixin):
         doc = db[cls.collection_name].find_one({"email": norm_email})
         if not doc:
             return None
-        if doc.get("role") != "admin" and not doc.get("is_teacher"):
-            auth_t = db.authorized_teachers.find_one({"email": norm_email})
-            if auth_t:
-                doc["role"] = "teacher"
-                doc["is_teacher"] = True
-                if auth_t.get("title"):
-                    doc["teacher_title"] = auth_t.get("title")
+        doc = cls._sync_authorized_faculty_doc(db, doc)
         return cls(doc)
 
     @classmethod
@@ -955,6 +977,7 @@ class User(UserMixin):
             return None
         db = get_db()
         doc = db[cls.collection_name].find_one({"google_id": google_id})
+        doc = cls._sync_authorized_faculty_doc(db, doc)
         return cls(doc) if doc else None
 
     @classmethod

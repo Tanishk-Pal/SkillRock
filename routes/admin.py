@@ -2617,6 +2617,9 @@ def teachers_assign():
     specialization = request.form.get("specialization", "Python & English")
     post_role = request.form.get("post_role", "teacher").strip().lower()
     hod_department = request.form.get("hod_department", "").strip()
+    hod_college = request.form.get("hod_college", "").strip()
+    if hod_college == "Other":
+        hod_college = request.form.get("custom_hod_college", "").strip() or "All"
 
     if not email or "@" not in email:
         flash("Please provide a valid email address.", "danger")
@@ -2635,6 +2638,7 @@ def teachers_assign():
             "specialization": specialization,
             "is_hod": is_hod_post,
             "hod_department": hod_department,
+            "hod_college": hod_college,
             "appointed_by": getattr(current_user, "email", "admin"),
             "updated_at": now
         }, "$setOnInsert": {"created_at": now}},
@@ -2650,6 +2654,7 @@ def teachers_assign():
         if is_hod_post:
             existing_user._data["is_hod"] = True
             existing_user.hod_department = hod_department or existing_user.hod_department or existing_user.branch or "All"
+            existing_user.hod_college = hod_college or existing_user.hod_college or "All"
             if title == "Faculty Educator":
                 title = f"HOD ({existing_user.hod_department})"
         existing_user._data["teacher_title"] = title

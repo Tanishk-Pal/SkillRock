@@ -111,11 +111,12 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
             sess["_fresh"] = True
 
     def test_end_to_end_hod_post_student_onboarding_and_year_gating(self):
-        # 1. Admin appoints Dr. Verma as HOD
+        # 1. Admin appoints Dr. Verma as HOD for Bansal College Of Engineering + CSE
         self._login_session(self.admin)
         resp = self.client.post("/admin/teachers/assign", data={
             "email": "hod@skillrock.test",
             "post_role": "hod",
+            "hod_college": "Bansal College Of Engineering",
             "hod_department": "CSE",
             "teacher_title": "HOD CSE",
         }, follow_redirects=False)
@@ -123,6 +124,18 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         hod_refreshed = User.get_by_id(self.hod_candidate.id)
         self.assertTrue(hod_refreshed.is_hod)
         self.assertEqual(hod_refreshed.hod_department, "CSE")
+        self.assertEqual(hod_refreshed.hod_college, "Bansal College Of Engineering")
+
+        # Legacy pre-authorized HOD invitation (like skillrockk@gmail.com with title="HOD") auto-promotes on lookup
+        self.db.authorized_teachers.insert_one({
+            "email": "legacy_hod@skillrock.test",
+            "title": "HOD",
+            "specialization": "General Faculty",
+        })
+        leg = User({"name": "SkillRock HOD", "email": "legacy_hod@skillrock.test", "role": "student"}).save()
+        leg_loaded = User.get_by_id(leg.id)
+        self.assertTrue(leg_loaded.is_hod)
+        self.assertTrue(leg_loaded.is_teacher)
 
         # 2. Student logs in via /login -> redirected to /profile/academic-setup
         self.client.get("/logout")
@@ -133,18 +146,20 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.assertEqual(login_resp.status_code, 302)
         self.assertIn("/profile/academic-setup", login_resp.location)
 
-        # 3. Student submits Name, 1st Year, Sem 1, CSE, Assigned HOD -> status becomes pending
+        # 3. Student submits Name, College, 1st Year, Sem 1, CSE (NO manual HOD selection!) -> auto-routed to Dr. Verma
         setup_resp = self.client.post("/profile/academic-setup", data={
             "name": "Rohan Kumar",
+            "college": "Bansal College Of Engineering",
             "year": "1st Year",
             "semester": "1",
             "branch": "CSE",
-            "assigned_hod_id": str(hod_refreshed.id),
         }, follow_redirects=False)
         self.assertEqual(setup_resp.status_code, 302)
 
         stu_pending = User.get_by_id(self.student.id)
         self.assertEqual(stu_pending.hod_approval_status, "pending")
+        self.assertEqual(stu_pending.college, "Bansal College Of Engineering")
+        self.assertEqual(stu_pending.assigned_hod_id, str(hod_refreshed.id))
         self.assertEqual(stu_pending.academic_year_num, 1)
         self.assertEqual(stu_pending.semester, 1)
         self.assertEqual(stu_pending.branch, "CSE")
@@ -162,11 +177,20 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         courses_resp = self.client.get("/learning/courses")
         self.assertEqual(courses_resp.status_code, 200)
 
-        # 5. HOD opens Teacher Workspace Approvals tab & Rejects first
+        # 5. HOD opens Teacher Workspace Approvals tab, exports Excel sheet, & Rejects first
         self._login_session(hod_refreshed)
         dash_resp = self.client.get("/teacher/assessments?tab=approvals")
         self.assertEqual(dash_resp.status_code, 200)
         self.assertIn(b"Rohan Kumar", dash_resp.data)
+        self.assertIn(b"Bansal College Of Engineering", dash_resp.data)
+
+        xlsx_resp = self.client.get("/teacher/hod/students/export")
+        self.assertEqual(xlsx_resp.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_resp.content_type)
+        import io as _io, openpyxl as _ox
+        wb = _ox.load_workbook(_io.BytesIO(xlsx_resp.data))
+        rows = list(wb.active.iter_rows(values_only=True))
+        self.assertTrue(any(r[0] == "Rohan Kumar" and r[2] == "Bansal College Of Engineering" for r in rows))
 
         rej_resp = self.client.post(f"/teacher/hod/students/{self.student.id}/decision", data={
             "decision": "reject",
