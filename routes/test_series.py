@@ -238,13 +238,7 @@ def landing():
     )
     hod_gate_status = None
     if current_user.is_authenticated and not is_privileged:
-        raw_status = getattr(current_user, "hod_approval_status", "not_submitted")
-        if raw_status in ("approved", "pending", "rejected"):
-            hod_gate_status = raw_status
-        else:
-            hods_exist = db.users.count_documents({"$or": [{"role": "hod"}, {"is_hod": True}]}, limit=1) > 0
-            if hods_exist:
-                hod_gate_status = raw_status
+        hod_gate_status = getattr(current_user, "hod_approval_status", "not_submitted") or "not_submitted"
 
     default_yr = str(getattr(current_user, "academic_year_num", "") or "1") if (current_user.is_authenticated and not is_privileged) else "1"
     selected_year = request.args.get("year", default_yr).strip()
@@ -325,12 +319,18 @@ def landing():
                     can_view_result = True
                 else:
                     status_badge = "Completed"
-            elif user_attempt.status in [CollegeAssessmentAttempt.STATUS_CANCELLED, CollegeAssessmentAttempt.STATUS_TIMED_OUT]:
+            elif user_attempt.status == CollegeAssessmentAttempt.STATUS_CANCELLED or any(
+                att.status == CollegeAssessmentAttempt.STATUS_CANCELLED for att in user_attempts_list
+            ):
+                status_badge = "Blocked (Cheated • 0 Marks)"
+                can_start = False
+                can_view_result = False
+            elif user_attempt.status == CollegeAssessmentAttempt.STATUS_TIMED_OUT:
                 if len(user_attempts_list) < max(1, int(getattr(a, "max_attempts", 1) or 1)) and a.live_status in ["Live", "Published"]:
                     status_badge = "Live"
                     can_start = True
                 else:
-                    status_badge = "Cancelled" if user_attempt.status == CollegeAssessmentAttempt.STATUS_CANCELLED else "Expired"
+                    status_badge = "Expired"
         else:
             if a.live_status in ["Live", "Published"]:
                 can_start = True

@@ -58,11 +58,14 @@ def student_matches_assessment(user, assessment):
     if status == "pending":
         return False, f"Your academic verification is pending approval from {getattr(user, 'assigned_hod_name', '') or 'your HOD'}. College tests unlock once approved."
     if status != "approved":
-        db = get_db()
-        hods_exist = db.users.count_documents({"$or": [{"role": "hod"}, {"is_hod": True}]}, limit=1) > 0
-        if hods_exist:
-            return False, "Please complete your Academic Profile (Year, Semester, Branch & HOD) to unlock college tests."
-        return True, ""
+        return False, "Please complete your Academic Profile (Name, College, Year, Semester, Branch) and wait for HOD approval to unlock college tests."
+
+    # College matching (skip if assessment college is empty or All)
+    u_college = str(getattr(user, "college", "") or "").strip().lower()
+    a_college = str(getattr(assessment, "college", "") or "").strip().lower()
+    if a_college and a_college not in ("all", "all colleges"):
+        if not u_college or u_college != a_college:
+            return False, f"This examination is restricted to {assessment.college} students."
 
     # Year matching
     u_year = getattr(user, "academic_year_num", None)
@@ -196,13 +199,28 @@ def export_hod_students_excel():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "HOD Student Sheet"
-    ws.append(["Name", "Email", "College", "Academic Year", "Semester", "Branch", "Verification Status", "Reviewed At"])
+    ws.append(["Name", "Email", "College", "Academic Year", "Semester", "Branch", "Verification Status", "Cheating / Integrity Record", "Reviewed At"])
+
+    # Batch-fetch any cancelled (cheated) attempts for matched students
+    stu_ids = [str(s.id) for s in students if getattr(s, "id", None)]
+    cheated_by_uid = {}
+    if stu_ids:
+        cheated_docs = list(db.college_assessment_attempts.find({
+            "user_id": {"$in": stu_ids},
+            "status": CollegeAssessmentAttempt.STATUS_CANCELLED,
+        }))
+        for cd in cheated_docs:
+            uid_s = str(cd.get("user_id", ""))
+            title_s = cd.get("assessment_title") or "Assessment"
+            cheated_by_uid.setdefault(uid_s, []).append(f"Cheated in '{title_s}' (Marks: 0)")
+
     for stu in students:
         if filter_year and filter_year not in str(stu.year or "").lower():
             continue
         if filter_branch and filter_branch != str(stu.branch or "").strip().lower():
             continue
         reviewed_str = stu.hod_reviewed_at.strftime("%Y-%m-%d %H:%M") if getattr(stu, "hod_reviewed_at", None) else ""
+        cheating_note = "; ".join(cheated_by_uid.get(str(stu.id), [])) or "Clean"
         ws.append([
             stu.name or "",
             stu.email or "",
@@ -211,6 +229,7 @@ def export_hod_students_excel():
             f"Sem {stu.semester}" if stu.semester else "",
             stu.branch or "",
             (stu.hod_approval_status or "pending").title(),
+            cheating_note,
             reviewed_str,
         ])
 
@@ -458,6 +477,7 @@ def assessment_create():
             "academic_year": academic_year,
             "semester": semester,
             "department": department,
+            "college": request.form.get("college", "").strip() or getattr(current_user, "hod_college", "") or "",
             "class_section": class_section,
             "assessment_type": assessment_type,
             "teacher_id": str(current_user.id),
@@ -948,17 +968,20 @@ def assessment_export_csv(aid):
         else:
             sem_val = f"Sem {sem_val}"
 
+        is_cheated = (att.status == CollegeAssessmentAttempt.STATUS_CANCELLED)
         writer.writerow([
             att.user_name,
             sem_val,
             enrollment,
             assessment.subject_name,
-            round(att.score, 1),
+            0.0 if is_cheated else round(att.score, 1),
             round(assessment.total_marks or att.max_score, 1),
-            f"{att.percentage:.1f}%",
-            "PASS" if att.is_passed else "FAIL",
-            att.status.capitalize(),
-            att.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if att.submitted_at else "In Progress"
+            "0.0%" if is_cheated else f"{att.percentage:.1f}%",
+            "CHEATED (BLOCKED)" if is_cheated else ("PASS" if att.is_passed else "FAIL"),
+            "Cheated - Disqualified (Marks: 0)" if is_cheated else att.status.capitalize(),
+            att.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if att.submitted_at else (
+                att.cancelled_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(att, "cancelled_at", None) else "In Progress"
+            )
         ])
 
     output.seek(0)
@@ -1195,11 +1218,14 @@ def student_take_assessment(assessment_slug):
     active_attempt = CollegeAssessmentAttempt.get_active_attempt(current_user.id, assessment.id)
 
     if not active_attempt:
-        # Check if already submitted and max attempts reached
+        # Check if already submitted and max attempts reached OR disqualified for cheating
         past_attempts = CollegeAssessmentAttempt.find_all({
             "user_id": str(current_user.id),
             "assessment_id": str(assessment.id)
         })
+        if any(att.status == CollegeAssessmentAttempt.STATUS_CANCELLED for att in past_attempts):
+            flash("⛔ You are blocked from re-attempting this examination because your previous attempt was cancelled for cheating (Marks: 0).", "danger")
+            return redirect(url_for("test_series.landing"))
         if len(past_attempts) >= assessment.max_attempts:
             latest = past_attempts[0]
             if assessment.result_published:

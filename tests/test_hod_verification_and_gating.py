@@ -224,6 +224,76 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         yr2_blocked = self.client.get(f"/teacher/exam/{self.test_yr2.slug}", follow_redirects=False)
         self.assertEqual(yr2_blocked.status_code, 302)
 
+    def test_unverified_student_never_sees_tests_and_cheating_blocks_reattempt(self):
+        # 1. Unverified student (even with NO HODs in DB) must NOT see any teacher tests on /test-series
+        self.db.users.delete_many({"$or": [{"role": "hod"}, {"is_hod": True}]})
+        self._login_session(self.student)
+        ts_unverified = self.client.get("/test-series")
+        self.assertEqual(ts_unverified.status_code, 200)
+        self.assertNotIn(b"1st Year C Unit Test", ts_unverified.data)
+        self.assertNotIn(b"2nd Year DSA Unit Test", ts_unverified.data)
+
+        # 2. Approve student for Bansal College Of Engineering, Year 1, Sem 1, CSE
+        stu = User.get_by_id(self.student.id)
+        stu.college = "Bansal College Of Engineering"
+        stu.year = "1st Year"
+        stu.semester = 1
+        stu.branch = "CSE"
+        stu.hod_approval_status = "approved"
+        stu.save()
+
+        # Enable 2 attempts on test_yr1 so we prove cheating blocks re-attempt EVEN when max_attempts=2
+        self.test_yr1.max_attempts = 2
+        self.test_yr1.college = "Bansal College Of Engineering"
+        self.test_yr1.save()
+
+        # Student starts attempt and crosses 3 integrity warnings (warning_count = 4 > 3)
+        self._login_session(stu)
+        start_resp = self.client.post(f"/teacher/exam/{self.test_yr1.slug}", data={
+            "student_name": "Rohan Kumar",
+            "enrollment_no": "EN001",
+            "student_email": "rohan@skillrock.test",
+        })
+        self.assertEqual(start_resp.status_code, 200)
+
+        from models.academic_assessment import CollegeAssessmentAttempt
+        att = CollegeAssessmentAttempt.get_active_attempt(str(stu.id), str(self.test_yr1.id))
+        self.assertIsNotNone(att)
+        for ev_type in ("tab_switch", "window_blur", "fullscreen_exit", "copy_attempt"):
+            # Bypass 4s anti-cheat debounce in test without sleeping
+            cur_att = CollegeAssessmentAttempt.get_by_id(att.id)
+            if cur_att.integrity_events:
+                cur_att.integrity_events[-1]["timestamp"] = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+                cur_att.save()
+            ev_resp = self.client.post(f"/teacher/exam/{att.id}/integrity-event", json={
+                "event_type": ev_type,
+                "details": f"Cheating event: {ev_type}",
+            })
+            self.assertEqual(ev_resp.status_code, 200)
+        att = CollegeAssessmentAttempt.get_by_id(att.id)
+        self.assertEqual(att.score, 0.0)
+        self.assertEqual(att.status, CollegeAssessmentAttempt.STATUS_CANCELLED)
+
+        # Re-attempt must be blocked on /teacher/exam/<slug> and marked Blocked on /test-series
+        retry_resp = self.client.get(f"/teacher/exam/{self.test_yr1.slug}", follow_redirects=False)
+        self.assertEqual(retry_resp.status_code, 302)
+        ts_after = self.client.get("/test-series")
+        self.assertIn(b"Blocked (Cheated", ts_after.data)
+
+        # Teacher CSV export & HOD Excel export must both record the cheating + 0 marks
+        self._login_session(self.admin)
+        csv_resp = self.client.get(f"/teacher/assessments/{self.test_yr1.id}/export-csv")
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn(b"CHEATED (BLOCKED)", csv_resp.data)
+        self.assertIn(b"0.0", csv_resp.data)
+
+        hod_xlsx = self.client.get("/teacher/hod/students/export")
+        self.assertEqual(hod_xlsx.status_code, 200)
+        import io as _io, openpyxl as _ox
+        wb = _ox.load_workbook(_io.BytesIO(hod_xlsx.data))
+        rows = list(wb.active.iter_rows(values_only=True))
+        self.assertTrue(any("Cheated in '1st Year C Unit Test' (Marks: 0)" in str(cell) for r in rows for cell in r))
+
 
 if __name__ == "__main__":
     unittest.main()

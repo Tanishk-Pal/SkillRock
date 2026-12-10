@@ -33,6 +33,7 @@ class StabilityMobileTestSeriesTests(unittest.TestCase):
             "email": "aarav.stable@skillrock.test",
             "role": "student",
             "is_verified": True,
+            "hod_approval_status": "approved",
         })
         self.student.set_password("TestPass123!")
         self.student.save()

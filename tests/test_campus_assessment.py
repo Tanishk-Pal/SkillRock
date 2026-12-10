@@ -46,9 +46,10 @@ class TestCampusAssessmentSystem(unittest.TestCase):
             "email": "rohan.student@campus.test",
             "role": "student",
             "is_teacher": False,
+            "hod_approval_status": "approved",
             "college": "IIT Delhi",
-            "branch": "CSE",
-            "year": "2"
+            "branch": "",
+            "year": ""
         })
         self.student.set_password("StudentPass123!")
         self.student.save()

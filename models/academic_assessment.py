@@ -346,6 +346,7 @@ class CollegeAssessment:
         self.academic_year = str(self._data.get("academic_year", "1"))  # "1", "2", "3", "4"
         self.semester = int(self._data.get("semester", 1))
         self.department = self._data.get("department", "Computer Science & Engineering")
+        self.college = self._data.get("college", "") or ""
         self.class_section = self._data.get("class_section", "All Sections")
         self.assessment_type = self._data.get("assessment_type", "Unit Test")
         self.teacher_id = str(self._data.get("teacher_id", ""))
@@ -458,6 +459,7 @@ class CollegeAssessment:
             "academic_year": str(self.academic_year),
             "semester": self.semester,
             "department": self.department,
+            "college": self.college,
             "class_section": self.class_section,
             "assessment_type": self.assessment_type,
             "teacher_id": self.teacher_id,
@@ -670,7 +672,12 @@ class CollegeAssessmentAttempt:
         if self.warning_count > max_warnings:
             self.status = self.STATUS_CANCELLED
             self.cancelled_at = now
-            self.cancellation_reason = f"Assessment auto-cancelled: exceeded maximum integrity warnings limit ({self.warning_count} recorded)."
+            self.score = 0.0
+            self.percentage = 0.0
+            self.is_passed = False
+            self.cancellation_reason = (
+                f"Cheated / Integrity Violation: exceeded maximum warnings ({self.warning_count} recorded). Marks = 0."
+            )
             cancelled = True
 
         self.save()
