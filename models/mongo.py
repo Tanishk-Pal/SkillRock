@@ -440,6 +440,39 @@ class Badge:
 # 3. User Model (Flask-Login compatible)
 # ==============================================================================
 
+def normalize_assigned_year(val, default=""):
+    """
+    Normalizes a faculty/HOD assigned_year value to canonical:
+      - '1', '2', '3', '4'
+      - 'all'
+      - default (when val is None or empty string)
+      - None (when non-empty value is invalid)
+    """
+    if val is None:
+        return default
+    raw = str(val).strip().lower()
+    if not raw:
+        return default
+    if raw in ("all", "all years", "all_years", "0"):
+        return "all"
+    word_map = {
+        "first": "1",
+        "first year": "1",
+        "second": "2",
+        "second year": "2",
+        "third": "3",
+        "third year": "3",
+        "fourth": "4",
+        "fourth year": "4",
+    }
+    if raw in word_map:
+        return word_map[raw]
+    m = re.match(r"^(?:year\s*)?([1-4])(?:st|nd|rd|th)?(?:\s*year)?$", raw)
+    if m:
+        return m.group(1)
+    return None
+
+
 class User(UserMixin):
     collection_name = "users"
     query = _ModelQueryDescriptor()
@@ -459,6 +492,8 @@ class User(UserMixin):
         self.college = self._data.get("college", "")
         self.branch = self._data.get("branch", "")
         self.year = self._data.get("year", "")
+        norm_assigned = normalize_assigned_year(self._data.get("assigned_year"), default="")
+        self.assigned_year = norm_assigned if norm_assigned is not None else ""
         try:
             raw_sem = self._data.get("semester")
             self.semester = int(raw_sem) if raw_sem not in (None, "", 0, "0") else None
@@ -501,14 +536,35 @@ class User(UserMixin):
     @property
     def is_teacher(self):
         return (
-            self.role in ["teacher", "admin"]
+            self.role in ["teacher", "hod", "admin"]
             or self.is_admin
+            or self.is_hod
             or bool(self._data.get("is_teacher", False))
         )
 
     @property
     def is_hod(self):
         return self.role == "hod" or bool(self._data.get("is_hod", False))
+
+    @property
+    def effective_year_scope(self):
+        """Canonical workspace Year scope: 'all' for Admins or unset/'all', else '1'..'4'."""
+        if self.is_admin:
+            return "all"
+        norm = normalize_assigned_year(getattr(self, "assigned_year", ""), default="")
+        if norm in ("1", "2", "3", "4"):
+            return norm
+        return "all"
+
+    @property
+    def assigned_year_label(self):
+        """Human-readable label for assigned Year (empty string for unassigned students)."""
+        norm = normalize_assigned_year(getattr(self, "assigned_year", ""), default="")
+        if norm in ("1", "2", "3", "4"):
+            return f"Year {norm}"
+        if norm == "all" or self.is_teacher or self.is_hod or self.is_admin:
+            return "All Years"
+        return ""
 
     @property
     def can_manage_courses(self):
@@ -785,6 +841,9 @@ class User(UserMixin):
         self._data["college"] = self.college
         self._data["branch"] = self.branch
         self._data["year"] = self.year
+        norm_assigned = normalize_assigned_year(getattr(self, "assigned_year", self._data.get("assigned_year", "")), default="")
+        self.assigned_year = norm_assigned if norm_assigned is not None else ""
+        self._data["assigned_year"] = self.assigned_year
         self._data["semester"] = self.semester
         self._data["assigned_hod_id"] = self.assigned_hod_id
         self._data["assigned_hod_name"] = self.assigned_hod_name
@@ -801,8 +860,12 @@ class User(UserMixin):
         self._data["google_refresh_token"] = self.google_refresh_token
         self._data["google_token_expiry"] = self.google_token_expiry
         self._data["role"] = getattr(self, "role", "student")
-        self._data["is_teacher"] = bool(self.role in ["teacher", "admin"] or self._data.get("is_teacher", False))
         self._data["is_hod"] = bool(self.role == "hod" or self._data.get("is_hod", False))
+        self._data["is_teacher"] = bool(
+            self.role in ["teacher", "hod", "admin"]
+            or self._data.get("is_teacher", False)
+            or self._data["is_hod"]
+        )
         self._data["teacher_title"] = getattr(self, "teacher_title", self._data.get("teacher_title", ""))
         self._data["is_banned"] = bool(getattr(self, "is_banned", False))
         self._data["ban_reason"] = getattr(self, "ban_reason", "")
@@ -892,7 +955,15 @@ class User(UserMixin):
         if not auth_t:
             return doc
         is_hod_auth = bool(auth_t.get("is_hod")) or ("hod" in str(auth_t.get("title") or "").lower())
-        needs_sync = (not doc.get("is_teacher")) or (is_hod_auth and not doc.get("is_hod"))
+        auth_year = normalize_assigned_year(auth_t.get("assigned_year"), default="")
+        if auth_year is None:
+            auth_year = ""
+        needs_sync = (
+            (not doc.get("is_teacher"))
+            or (is_hod_auth and not doc.get("is_hod"))
+            or ("is_hod" in auth_t and not is_hod_auth and bool(doc.get("is_hod")))
+            or (bool(auth_year) and doc.get("assigned_year") != auth_year)
+        )
         if not needs_sync:
             return doc
         updates = {
@@ -900,6 +971,8 @@ class User(UserMixin):
             "is_teacher": True,
             "is_hod": is_hod_auth,
         }
+        if auth_year:
+            updates["assigned_year"] = auth_year
         if auth_t.get("title"):
             updates["teacher_title"] = auth_t.get("title")
         if auth_t.get("hod_department"):

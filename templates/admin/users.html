@@ -28,6 +28,7 @@
                 <option value="all" {% if role_filter == 'all' %}selected{% endif %}>All Roles</option>
                 <option value="student" {% if role_filter == 'student' %}selected{% endif %}>Students Only</option>
                 <option value="teacher" {% if role_filter == 'teacher' %}selected{% endif %}>Teachers Only</option>
+                <option value="hod" {% if role_filter == 'hod' %}selected{% endif %}>HODs Only</option>
                 <option value="admin" {% if role_filter == 'admin' %}selected{% endif %}>Admins Only</option>
             </select>
         </div>
@@ -101,11 +102,26 @@
                             <i data-lucide="shield-check" style="width: 11px; height: 11px;"></i>
                             <span>Admin</span>
                         </span>
+                        {% elif u.is_hod %}
+                        <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">
+                            <span class="admin-badge" style="background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">
+                                <i data-lucide="award" style="width: 12px; height: 12px;"></i>
+                                <span>HOD</span>
+                            </span>
+                            {% if u.assigned_year_label %}
+                            <span style="font-size: 0.7rem; font-weight: 700; color: #34D399; background: rgba(16, 185, 129, 0.1); padding: 1px 6px; border-radius: 4px;">{{ u.assigned_year_label }}</span>
+                            {% endif %}
+                        </div>
                         {% elif u.is_teacher %}
-                        <span class="admin-badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">
-                            <i data-lucide="graduation-cap" style="width: 12px; height: 12px;"></i>
-                            <span>Teacher</span>
-                        </span>
+                        <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">
+                            <span class="admin-badge" style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">
+                                <i data-lucide="graduation-cap" style="width: 12px; height: 12px;"></i>
+                                <span>Teacher</span>
+                            </span>
+                            {% if u.assigned_year_label %}
+                            <span style="font-size: 0.7rem; font-weight: 700; color: #38BDF8; background: rgba(56, 189, 248, 0.1); padding: 1px 6px; border-radius: 4px;">{{ u.assigned_year_label }}</span>
+                            {% endif %}
+                        </div>
                         {% else %}
                         <span class="admin-badge admin-badge-blue">Student</span>
                         {% endif %}
@@ -179,14 +195,45 @@
                                 <span>Inspect</span>
                             </a>
 
-                            <!-- Toggle Teacher -->
+                            <!-- Teacher / HOD Appointment Dropdown or Demote -->
                             {% if not u.is_admin %}
-                            <form method="POST" action="{{ url_for('admin.user_toggle_teacher', user_id=u.id) }}" style="margin: 0;">
-                                <button type="submit" class="admin-btn" style="padding: 6px 10px; font-size: 0.76rem; font-weight: 700; background: {% if u.is_teacher %}rgba(239, 68, 68, 0.15); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.3);{% else %}rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3);{% endif %}" title="{% if u.is_teacher %}Revoke Teacher Privileges{% else %}Make Faculty Teacher{% endif %}">
-                                    <i data-lucide="graduation-cap" style="width: 14px; height: 14px;"></i>
-                                    <span>{% if u.is_teacher %}Demote{% else %}Teacher{% endif %}</span>
-                                </button>
-                            </form>
+                                {% if u.is_teacher or u.is_hod %}
+                                <form method="POST" action="{{ url_for('admin.user_toggle_teacher', user_id=u.id) }}" style="margin: 0;">
+                                    <button type="submit" class="admin-btn" style="padding: 6px 10px; font-size: 0.76rem; font-weight: 700; background: rgba(239, 68, 68, 0.15); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.3);" title="Revoke Faculty Privileges">
+                                        <i data-lucide="graduation-cap" style="width: 14px; height: 14px;"></i>
+                                        <span>Demote</span>
+                                    </button>
+                                </form>
+                                {% else %}
+                                <div class="teacher-role-dropdown" style="position: relative; display: inline-block;">
+                                    <button type="button"
+                                            class="admin-btn js-teacher-dropdown-toggle"
+                                            aria-haspopup="true"
+                                            aria-expanded="false"
+                                            data-menu-id="teacherDropdownMenu-{{ u.id }}"
+                                            style="padding: 6px 10px; font-size: 0.76rem; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3);"
+                                            title="Appoint as HOD or Teacher">
+                                        <i data-lucide="graduation-cap" style="width: 14px; height: 14px;"></i>
+                                        <span>Teacher</span>
+                                        <i data-lucide="chevron-down" style="width: 12px; height: 12px;"></i>
+                                    </button>
+                                    <div id="teacherDropdownMenu-{{ u.id }}"
+                                         class="teacher-dropdown-menu"
+                                         role="menu"
+                                         style="display: none; position: fixed; z-index: 9999; min-width: 175px; background: #1E293B; border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55); padding: 6px; text-align: left;">
+                                        <a href="{{ url_for('admin.teachers_list', email=u.email, post_role='hod', user_id=u.id) }}"
+                                           role="menuitem"
+                                           style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; color: #34D399; font-size: 0.8rem; font-weight: 700; text-decoration: none;">
+                                            <span>(1) HOD</span>
+                                        </a>
+                                        <a href="{{ url_for('admin.teachers_list', email=u.email, post_role='teacher', user_id=u.id) }}"
+                                           role="menuitem"
+                                           style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; color: #38BDF8; font-size: 0.8rem; font-weight: 700; text-decoration: none;">
+                                            <span>(2) Teacher</span>
+                                        </a>
+                                    </div>
+                                </div>
+                                {% endif %}
                             {% endif %}
 
                             <!-- Quick Delete (Protect Super Admin) -->
@@ -239,4 +286,82 @@
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    function closeAllTeacherDropdowns(exceptMenu) {
+        document.querySelectorAll(".teacher-dropdown-menu").forEach(function(menu) {
+            if (menu !== exceptMenu) {
+                menu.style.display = "none";
+            }
+        });
+        document.querySelectorAll(".js-teacher-dropdown-toggle").forEach(function(btn) {
+            const targetId = btn.getAttribute("data-menu-id");
+            const targetMenu = targetId ? document.getElementById(targetId) : null;
+            btn.setAttribute("aria-expanded", targetMenu && targetMenu === exceptMenu && targetMenu.style.display === "block" ? "true" : "false");
+        });
+    }
+
+    document.querySelectorAll(".js-teacher-dropdown-toggle").forEach(function(btn) {
+        btn.addEventListener("click", function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const menuId = btn.getAttribute("data-menu-id");
+            const menu = menuId ? document.getElementById(menuId) : null;
+            if (!menu) return;
+
+            const isCurrentlyOpen = menu.style.display === "block";
+            closeAllTeacherDropdowns(null);
+            if (isCurrentlyOpen) {
+                return;
+            }
+
+            menu.style.display = "block";
+            btn.setAttribute("aria-expanded", "true");
+
+            const rect = btn.getBoundingClientRect();
+            const menuWidth = menu.offsetWidth || 175;
+            const menuHeight = menu.offsetHeight || 88;
+            let left = rect.right - menuWidth;
+            if (left < 8) left = 8;
+            if (left + menuWidth > window.innerWidth - 8) {
+                left = window.innerWidth - menuWidth - 8;
+            }
+            let top = rect.bottom + 6;
+            if (top + menuHeight > window.innerHeight - 8) {
+                top = Math.max(8, rect.top - menuHeight - 6);
+            }
+            menu.style.left = left + "px";
+            menu.style.top = top + "px";
+        });
+    });
+
+    document.querySelectorAll(".teacher-dropdown-menu a").forEach(function(item) {
+        item.addEventListener("mouseenter", function() {
+            item.style.background = "rgba(255, 255, 255, 0.08)";
+        });
+        item.addEventListener("mouseleave", function() {
+            item.style.background = "transparent";
+        });
+    });
+
+    document.addEventListener("click", function(e) {
+        if (!e.target.closest(".teacher-role-dropdown")) {
+            closeAllTeacherDropdowns(null);
+        }
+    });
+
+    document.addEventListener("keydown", function(e) {
+        if (e.key === "Escape") {
+            closeAllTeacherDropdowns(null);
+        }
+    });
+
+    window.addEventListener("scroll", function() {
+        closeAllTeacherDropdowns(null);
+    }, true);
+});
+</script>
 {% endblock %}

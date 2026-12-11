@@ -25,13 +25,26 @@
             </div>
         </div>
 
+        <!-- Pre-fill Appointment Prompt Banner -->
+        {% if prefill_email or prefill_user %}
+        <div id="prefillAppointmentBanner" style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div style="font-size: 0.86rem; color: #E2E8F0;">
+                <strong style="color: #38BDF8;">Completing appointment for {{ prefill_user.name if prefill_user and prefill_user.name else prefill_email }}</strong>
+                {% if prefill_email %}({{ prefill_email }}){% endif %}
+                as <strong>{{ 'HOD (Head of Department)' if prefill_post_role == 'hod' else 'Faculty Teacher' }}</strong>
+                — please select the <strong>Assigned Year (Years 1–4 or All Years)</strong> below to complete the appointment.
+            </div>
+            <a href="{{ url_for('admin.teachers_list') }}" style="font-size: 0.78rem; color: #94A3B8; text-decoration: underline;">Clear Pre-fill</a>
+        </div>
+        {% endif %}
+
         <!-- Add Teacher Form -->
-        <form method="POST" action="{{ url_for('admin.teachers_assign') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) 160px; gap: 14px; align-items: flex-end; background: rgba(0,0,0,0.2); padding: 18px; border-radius: var(--admin-radius-sm); border: 1px solid rgba(255,255,255,0.05);">
+        <form method="POST" action="{{ url_for('admin.teachers_assign') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: flex-end; background: rgba(0,0,0,0.2); padding: 18px; border-radius: var(--admin-radius-sm); border: 1px solid rgba(255,255,255,0.05);">
             <div>
                 <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                     Teacher Email Address *
                 </label>
-                <input type="email" name="email" required placeholder="e.g. teacher@skillrock.in or gmail.com" 
+                <input type="email" name="email" required value="{{ prefill_email or '' }}" placeholder="e.g. teacher@skillrock.in or gmail.com" 
                        style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none; transition: border-color 0.2s;">
             </div>
 
@@ -48,8 +61,22 @@
                     Post / Role
                 </label>
                 <select name="post_role" style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
-                    <option value="teacher">Faculty Teacher</option>
-                    <option value="hod">HOD (Head of Department)</option>
+                    <option value="teacher" {% if prefill_post_role == 'teacher' %}selected{% endif %}>Faculty Teacher</option>
+                    <option value="hod" {% if prefill_post_role == 'hod' %}selected{% endif %}>HOD (Head of Department)</option>
+                </select>
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
+                    Assigned Year *
+                </label>
+                <select name="assigned_year" required style="width: 100%; background: var(--admin-surface-card); border: 1px solid {% if prefill_email %}rgba(56, 189, 248, 0.55){% else %}var(--admin-border){% endif %}; border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
+                    <option value="">-- Select Assigned Year --</option>
+                    <option value="1">Year 1 (1st Year)</option>
+                    <option value="2">Year 2 (2nd Year)</option>
+                    <option value="3">Year 3 (3rd Year)</option>
+                    <option value="4">Year 4 (4th Year)</option>
+                    <option value="all">All Years (Years 1–4)</option>
                 </select>
             </div>
 
@@ -68,7 +95,7 @@
                 <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px;">
                     Branch / Department (For HOD)
                 </label>
-                <input type="text" name="hod_department" placeholder="e.g. CSE, IT, ECE, All"
+                <input type="text" name="hod_department" value="{{ prefill_user.branch if prefill_user and prefill_user.branch else '' }}" placeholder="e.g. CSE, IT, ECE, All"
                        style="width: 100%; background: var(--admin-surface-card); border: 1px solid var(--admin-border); border-radius: 8px; color: #FFFFFF; padding: 10px 14px; font-size: 0.88rem; outline: none;">
             </div>
 
@@ -110,6 +137,7 @@
                         <th>Faculty Member</th>
                         <th>Email</th>
                         <th>Role & Title</th>
+                        <th>Assigned Year</th>
                         <th>Status</th>
                         <th style="text-align: right;">Actions</th>
                     </tr>
@@ -150,6 +178,11 @@
                             </div>
                         </td>
                         <td>
+                            <span style="background: rgba(99, 102, 241, 0.16); color: #A5B4FC; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 0.74rem; font-weight: 700; padding: 3px 9px; border-radius: 6px; white-space: nowrap;">
+                                {{ t.assigned_year_label or 'All Years' }}
+                            </span>
+                        </td>
+                        <td>
                             <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #10B981;">
                                 <span style="width: 8px; height: 8px; border-radius: 50%; background: #10B981;"></span>
                                 Active
@@ -174,7 +207,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="5" style="text-align: center; padding: 36px; color: var(--admin-text-muted);">
+                        <td colspan="6" style="text-align: center; padding: 36px; color: var(--admin-text-muted);">
                             No faculty members found. Use the form above to appoint teachers.
                         </td>
                     </tr>
@@ -198,6 +231,8 @@
                 <thead>
                     <tr>
                         <th>Invited Email</th>
+                        <th>Role</th>
+                        <th>Assigned Year</th>
                         <th>Assigned Title</th>
                         <th>Specialization</th>
                         <th>Appointed By</th>
@@ -208,6 +243,18 @@
                     {% for auth in authorized_list %}
                     <tr>
                         <td><span style="font-family: monospace; font-size: 0.85rem; color: #E2E8F0;">{{ auth.email }}</span></td>
+                        <td>
+                            {% if auth.is_hod %}
+                            <span style="background: rgba(16, 185, 129, 0.15); color: #10B981; font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 5px;">HOD</span>
+                            {% else %}
+                            <span style="background: rgba(56, 189, 248, 0.15); color: #38BDF8; font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 5px;">Teacher</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span style="background: rgba(99, 102, 241, 0.15); color: #A5B4FC; font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 5px;">
+                                {% if auth.assigned_year in ['1', '2', '3', '4'] %}Year {{ auth.assigned_year }}{% else %}All Years{% endif %}
+                            </span>
+                        </td>
                         <td>{{ auth.title or 'Faculty' }}</td>
                         <td><span style="background: rgba(99, 102, 241, 0.15); color: #A5B4FC; padding: 2px 8px; border-radius: 4px; font-size: 0.78rem;">{{ auth.specialization or 'General' }}</span></td>
                         <td>{{ auth.appointed_by or 'Admin' }}</td>

@@ -204,13 +204,26 @@
                     </div>
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;">
                     <div class="admin-form-group">
                         <label class="admin-label">System Role</label>
                         <select name="role" class="admin-select">
-                            <option value="student" {% if target_user.role == 'student' and not target_user.is_teacher %}selected{% endif %}>Student</option>
-                            <option value="teacher" {% if target_user.role == 'teacher' or (target_user.is_teacher and not target_user.is_admin) %}selected{% endif %}>Faculty Teacher</option>
+                            <option value="student" {% if target_user.role == 'student' and not target_user.is_teacher and not target_user.is_hod %}selected{% endif %}>Student</option>
+                            <option value="teacher" {% if target_user.role == 'teacher' or (target_user.is_teacher and not target_user.is_hod and not target_user.is_admin) %}selected{% endif %}>Faculty Teacher</option>
+                            <option value="hod" {% if target_user.role == 'hod' or (target_user.is_hod and not target_user.is_admin) %}selected{% endif %}>HOD (Head of Department)</option>
                             <option value="admin" {% if target_user.role == 'admin' or target_user.is_admin %}selected{% endif %}>Administrator</option>
+                        </select>
+                    </div>
+
+                    <div class="admin-form-group">
+                        <label class="admin-label">Assigned Year (Faculty / HOD)</label>
+                        <select name="assigned_year" class="admin-select">
+                            <option value="" {% if not target_user.assigned_year %}selected{% endif %}>Not Assigned / Default</option>
+                            <option value="1" {% if target_user.assigned_year == '1' %}selected{% endif %}>Year 1 (1st Year)</option>
+                            <option value="2" {% if target_user.assigned_year == '2' %}selected{% endif %}>Year 2 (2nd Year)</option>
+                            <option value="3" {% if target_user.assigned_year == '3' %}selected{% endif %}>Year 3 (3rd Year)</option>
+                            <option value="4" {% if target_user.assigned_year == '4' %}selected{% endif %}>Year 4 (4th Year)</option>
+                            <option value="all" {% if target_user.assigned_year == 'all' %}selected{% endif %}>All Years (Years 1–4)</option>
                         </select>
                     </div>
 

@@ -49,7 +49,7 @@ from models import (
     slugify,
     extract_youtube_id
 )
-from models.mongo import _to_obj_id
+from models.mongo import _to_obj_id, normalize_assigned_year
 from models.roadmap import RoadmapCashback
 from config import Config
 from services.payment_service import grant_student_access, revoke_student_access
@@ -87,6 +87,7 @@ def require_admin():
         "admin.payments_list", "admin.payment_approve", "admin.payment_reject",
         "admin.payment_delete", "admin.cashback_process", "admin.cashback_reject",
         "admin.settings_page", "admin.teachers_assign", "admin.teachers_remove",
+        "admin.hods_assign", "admin.hods_remove", "admin.user_toggle_teacher",
         "admin.ambassadors_admin", "admin.ambassador_payout", "admin.payments_purge_test_records"
     }
     if request.endpoint in admin_only_endpoints and not is_adm:
@@ -242,31 +243,53 @@ def users_list():
     status_filter = request.args.get("status", "all")
 
     mongo_query = {}
+    and_clauses = []
 
     if q:
         safe_q = re.escape(q)
-        mongo_query["$or"] = [
-            {"name": {"$regex": safe_q, "$options": "i"}},
-            {"email": {"$regex": safe_q, "$options": "i"}},
-            {"college": {"$regex": safe_q, "$options": "i"}},
-            {"branch": {"$regex": safe_q, "$options": "i"}},
-        ]
+        and_clauses.append({
+            "$or": [
+                {"name": {"$regex": safe_q, "$options": "i"}},
+                {"email": {"$regex": safe_q, "$options": "i"}},
+                {"college": {"$regex": safe_q, "$options": "i"}},
+                {"branch": {"$regex": safe_q, "$options": "i"}},
+            ]
+        })
 
-    if role_filter in ["student", "teacher", "admin"]:
+    if role_filter in ["student", "teacher", "hod", "admin"]:
         if role_filter == "admin":
-            mongo_query["$or"] = [
-                {"role": "admin"},
-                {"email": "palt51419@gmail.com"}
-            ]
+            and_clauses.append({
+                "$or": [
+                    {"role": "admin"},
+                    {"is_admin": True},
+                    {"email": "palt51419@gmail.com"}
+                ]
+            })
+        elif role_filter == "hod":
+            and_clauses.append({
+                "$or": [
+                    {"role": "hod"},
+                    {"is_hod": True}
+                ]
+            })
         elif role_filter == "teacher":
-            mongo_query["$or"] = [
-                {"role": "teacher"},
-                {"is_teacher": True}
-            ]
+            and_clauses.append({
+                "$or": [
+                    {"role": "teacher"},
+                    {"is_teacher": True}
+                ]
+            })
         else:
-            mongo_query["role"] = {"$nin": ["admin", "teacher"]}
-            mongo_query["is_teacher"] = {"$ne": True}
-            mongo_query["email"] = {"$ne": "palt51419@gmail.com"}
+            and_clauses.append({
+                "role": {"$nin": ["admin", "teacher", "hod"]},
+                "is_admin": {"$ne": True},
+                "is_teacher": {"$ne": True},
+                "is_hod": {"$ne": True},
+                "email": {"$ne": "palt51419@gmail.com"}
+            })
+
+    if and_clauses:
+        mongo_query["$and"] = and_clauses
 
     if status_filter == "banned":
         mongo_query["is_banned"] = True
@@ -542,25 +565,69 @@ def user_edit(user_id):
     user.year = year
     user.bio = bio
     user.role = role
+    raw_assigned_year = request.form.get("assigned_year", "").strip()
     db = get_db()
-    if role == "teacher":
+    now = datetime.now(timezone.utc)
+    if role == "hod":
+        assigned_year = normalize_assigned_year(raw_assigned_year, default="all")
+        if assigned_year is None:
+            flash("Invalid Assigned Year selected.", "danger")
+            return redirect(url_for("admin.user_detail", user_id=user_id))
         user._data["is_teacher"] = True
+        user._data["is_hod"] = True
+        user.assigned_year = assigned_year
+        user._data["assigned_year"] = assigned_year
+        hod_dept = request.form.get("hod_department", "").strip() or user.hod_department or user.branch or "All"
+        hod_col = request.form.get("hod_college", "").strip() or user.hod_college or user.college or "All"
+        user.hod_department = hod_dept
+        user.hod_college = hod_col
+        db.authorized_teachers.update_one(
+            {"email": user.email},
+            {"$set": {
+                "email": user.email,
+                "title": user._data.get("teacher_title") or f"HOD ({hod_dept})",
+                "is_hod": True,
+                "assigned_year": assigned_year,
+                "hod_department": hod_dept,
+                "hod_college": hod_col,
+                "appointed_by": getattr(current_user, "email", "admin"),
+                "updated_at": now
+            }, "$setOnInsert": {"created_at": now}},
+            upsert=True
+        )
+    elif role == "teacher":
+        assigned_year = normalize_assigned_year(raw_assigned_year, default="all")
+        if assigned_year is None:
+            flash("Invalid Assigned Year selected.", "danger")
+            return redirect(url_for("admin.user_detail", user_id=user_id))
+        user._data["is_teacher"] = True
+        user._data["is_hod"] = False
+        user.assigned_year = assigned_year
+        user._data["assigned_year"] = assigned_year
         db.authorized_teachers.update_one(
             {"email": user.email},
             {"$set": {
                 "email": user.email,
                 "title": user._data.get("teacher_title", "Faculty Instructor"),
+                "is_hod": False,
+                "assigned_year": assigned_year,
                 "appointed_by": getattr(current_user, "email", "admin"),
-                "updated_at": datetime.now(timezone.utc)
-            }, "$setOnInsert": {"created_at": datetime.now(timezone.utc)}},
+                "updated_at": now
+            }, "$setOnInsert": {"created_at": now}},
             upsert=True
         )
     elif role == "student":
         user._data["is_teacher"] = False
+        user._data["is_hod"] = False
+        user._data["is_admin"] = False
+        user.assigned_year = ""
+        user._data["assigned_year"] = ""
         db.authorized_teachers.delete_one({"email": user.email})
     elif role == "admin":
         user._data["is_admin"] = True
         user._data["is_teacher"] = True
+        user.assigned_year = "all"
+        user._data["assigned_year"] = "all"
 
     try:
         user.xp = int(xp_val) if xp_val else user.xp
@@ -2594,20 +2661,36 @@ def teachers_list():
     teacher_docs = list(db.users.find({
         "$or": [{"role": "teacher"}, {"role": "hod"}, {"is_teacher": True}, {"is_hod": True}, {"role": "admin"}]
     }).sort("created_at", -1))
-    
+
     teachers = [User(doc) for doc in teacher_docs]
     authorized_list = list(db.authorized_teachers.find({}).sort("created_at", -1))
-    
+
+    prefill_email = request.args.get("email", "").strip().lower()
+    prefill_user_id = request.args.get("user_id", "").strip()
+    prefill_post_role = request.args.get("post_role", "").strip().lower()
+    if prefill_post_role not in ("hod", "teacher"):
+        prefill_post_role = ""
+
+    prefill_user = User.get_by_id(prefill_user_id) if prefill_user_id else None
+    if not prefill_user and prefill_email:
+        prefill_user = User.get_by_email(prefill_email)
+    if prefill_user and not prefill_email:
+        prefill_email = prefill_user.email
+
     return render_template(
         "admin/teachers.html",
         teachers=teachers,
-        authorized_list=authorized_list
+        authorized_list=authorized_list,
+        prefill_email=prefill_email,
+        prefill_user_id=prefill_user_id,
+        prefill_post_role=prefill_post_role,
+        prefill_user=prefill_user,
     )
 
 
 @admin_bp.route("/teachers/assign", methods=["POST"])
 def teachers_assign():
-    """Appoints a user as Teacher by their email address."""
+    """Appoints a user as Teacher or HOD by their email address and assigned Year."""
     if not getattr(current_user, "is_admin", False):
         flash("Access Denied: Super Administrator privileges required to appoint faculty.", "danger")
         return redirect(url_for("admin.teachers_list"))
@@ -2616,10 +2699,21 @@ def teachers_assign():
     title = request.form.get("teacher_title", "").strip() or "Faculty Educator"
     specialization = request.form.get("specialization", "Python & English")
     post_role = request.form.get("post_role", "teacher").strip().lower()
+    if post_role not in ("teacher", "hod"):
+        post_role = "teacher"
     hod_department = request.form.get("hod_department", "").strip()
     hod_college = request.form.get("hod_college", "").strip()
     if hod_college == "Other":
         hod_college = request.form.get("custom_hod_college", "").strip() or "All"
+
+    raw_assigned_year = request.form.get("assigned_year", "").strip()
+    if raw_assigned_year:
+        assigned_year = normalize_assigned_year(raw_assigned_year)
+        if assigned_year is None:
+            flash("Please select a valid Assigned Year (Years 1–4 or All Years).", "danger")
+            return redirect(url_for("admin.teachers_list", email=email, post_role=post_role))
+    else:
+        assigned_year = "all"
 
     if not email or "@" not in email:
         flash("Please provide a valid email address.", "danger")
@@ -2637,6 +2731,7 @@ def teachers_assign():
             "title": title if title != "Faculty Educator" else ("Head of Department (HOD)" if is_hod_post else "Faculty Educator"),
             "specialization": specialization,
             "is_hod": is_hod_post,
+            "assigned_year": assigned_year,
             "hod_department": hod_department,
             "hod_college": hod_college,
             "appointed_by": getattr(current_user, "email", "admin"),
@@ -2647,12 +2742,15 @@ def teachers_assign():
 
     # 2. Update existing user record if already registered
     existing_user = User.get_by_email(email)
+    year_label = "All Years" if assigned_year == "all" else f"Year {assigned_year}"
     if existing_user:
         if existing_user.role != "admin":
             existing_user.role = "hod" if is_hod_post else "teacher"
         existing_user._data["is_teacher"] = True
+        existing_user._data["is_hod"] = bool(is_hod_post)
+        existing_user.assigned_year = assigned_year
+        existing_user._data["assigned_year"] = assigned_year
         if is_hod_post:
-            existing_user._data["is_hod"] = True
             existing_user.hod_department = hod_department or existing_user.hod_department or existing_user.branch or "All"
             existing_user.hod_college = hod_college or existing_user.hod_college or "All"
             if title == "Faculty Educator":
@@ -2660,9 +2758,9 @@ def teachers_assign():
         existing_user._data["teacher_title"] = title
         existing_user.save()
         role_label = "HOD (Head of Department)" if is_hod_post else "Faculty Teacher"
-        flash(f"🎉 Successfully designated {existing_user.name} ({email}) as {role_label}!", "success")
+        flash(f"🎉 Successfully designated {existing_user.name} ({email}) as {role_label} ({year_label})!", "success")
     else:
-        flash(f"✅ {email} has been pre-authorized. As soon as they sign in, they will receive their assigned post!", "success")
+        flash(f"✅ {email} has been pre-authorized ({year_label}). As soon as they sign in, they will receive their assigned post!", "success")
 
     return redirect(url_for("admin.teachers_list"))
 
@@ -2677,6 +2775,11 @@ def hods_assign():
     email = request.form.get("email", "").strip().lower()
     department = request.form.get("hod_department", "").strip() or "CSE"
     title = request.form.get("teacher_title", "").strip() or f"HOD ({department})"
+    raw_assigned_year = request.form.get("assigned_year", "").strip()
+    assigned_year = normalize_assigned_year(raw_assigned_year, default="all")
+    if assigned_year is None:
+        flash("Invalid Assigned Year selected.", "danger")
+        return redirect(url_for("admin.teachers_list"))
     if not email or "@" not in email:
         flash("Please provide a valid email address.", "danger")
         return redirect(url_for("admin.teachers_list"))
@@ -2692,8 +2795,27 @@ def hods_assign():
     target._data["is_teacher"] = True
     target._data["teacher_title"] = title
     target.hod_department = department
+    target.assigned_year = assigned_year
+    target._data["assigned_year"] = assigned_year
     target.save()
-    flash(f"🎓 {target.name} ({email}) appointed as HOD for {department}!", "success")
+
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    db.authorized_teachers.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "title": title,
+            "is_hod": True,
+            "assigned_year": assigned_year,
+            "hod_department": department,
+            "hod_college": target.hod_college or "All",
+            "appointed_by": getattr(current_user, "email", "admin"),
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True
+    )
+    flash(f"🎓 {target.name} ({email}) appointed as HOD for {department} ({target.assigned_year_label})!", "success")
     return redirect(url_for("admin.teachers_list"))
 
 
@@ -2709,9 +2831,17 @@ def hods_remove(user_id):
         flash("User not found.", "warning")
         return redirect(url_for("admin.teachers_list"))
 
+    db = get_db()
     target._data["is_hod"] = False
     if target.role == "hod":
         target.role = "teacher" if target._data.get("is_teacher") else "student"
+    if target.role == "student":
+        target._data["is_teacher"] = False
+        target.assigned_year = ""
+        target._data["assigned_year"] = ""
+        db.authorized_teachers.delete_one({"email": target.email})
+    else:
+        db.authorized_teachers.update_one({"email": target.email}, {"$set": {"is_hod": False}})
     target.save()
     flash(f"Revoked HOD post for {target.name}.", "info")
     return redirect(url_for("admin.teachers_list"))
@@ -2719,7 +2849,7 @@ def hods_remove(user_id):
 
 @admin_bp.route("/teachers/remove/<user_id>", methods=["POST"])
 def teachers_remove(user_id):
-    """Demotes a teacher back to student."""
+    """Demotes a teacher or HOD back to student."""
     if not getattr(current_user, "is_admin", False):
         flash("Access Denied: Super Administrator privileges required.", "danger")
         return redirect(url_for("admin.teachers_list"))
@@ -2736,6 +2866,9 @@ def teachers_remove(user_id):
     db = get_db()
     target_user.role = "student"
     target_user._data["is_teacher"] = False
+    target_user._data["is_hod"] = False
+    target_user.assigned_year = ""
+    target_user._data["assigned_year"] = ""
     target_user.save()
     db.authorized_teachers.delete_one({"email": target_user.email})
 
@@ -2755,20 +2888,37 @@ def user_toggle_teacher(user_id):
         flash("User not found.", "warning")
         return redirect(url_for("admin.users_list"))
 
+    if target_user.is_admin:
+        flash("Cannot modify Administrator role via toggle.", "danger")
+        return redirect(request.referrer or url_for("admin.users_list"))
+
     db = get_db()
-    if target_user.role == "teacher" or target_user._data.get("is_teacher"):
+    if target_user.role in ("teacher", "hod") or target_user._data.get("is_teacher") or target_user._data.get("is_hod"):
         target_user.role = "student"
         target_user._data["is_teacher"] = False
+        target_user._data["is_hod"] = False
+        target_user.assigned_year = ""
+        target_user._data["assigned_year"] = ""
         target_user.save()
         db.authorized_teachers.delete_one({"email": target_user.email})
-        flash(f"Removed teacher role from {target_user.name}.", "info")
+        flash(f"Removed faculty role from {target_user.name}.", "info")
     else:
+        assigned_year = normalize_assigned_year(request.form.get("assigned_year", ""), default="all") or "all"
         target_user.role = "teacher"
         target_user._data["is_teacher"] = True
+        target_user._data["is_hod"] = False
+        target_user.assigned_year = assigned_year
+        target_user._data["assigned_year"] = assigned_year
         target_user.save()
         db.authorized_teachers.update_one(
             {"email": target_user.email},
-            {"$set": {"email": target_user.email, "title": "Faculty Instructor", "updated_at": datetime.now(timezone.utc)}},
+            {"$set": {
+                "email": target_user.email,
+                "title": "Faculty Instructor",
+                "is_hod": False,
+                "assigned_year": assigned_year,
+                "updated_at": datetime.now(timezone.utc)
+            }},
             upsert=True
         )
         flash(f"Granted teacher role to {target_user.name} ({target_user.email})!", "success")

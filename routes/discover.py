@@ -4,8 +4,9 @@ Discovers real students from MongoDB and computes match scores dynamically.
 """
 
 import re
-from flask import Blueprint, render_template, request
-from flask_login import current_user
+from datetime import datetime, timezone
+from flask import Blueprint, render_template, request, jsonify, abort, redirect, url_for, flash
+from flask_login import current_user, login_required
 from models import get_db, User, Connection, SwapRequest
 from models.mongo import _to_obj_id
 from services.matching import calculate_match_score
@@ -18,6 +19,11 @@ DISCOVER_USER_PROJECTION = {
     "college": 1,
     "branch": 1,
     "year": 1,
+    "role": 1,
+    "is_teacher": 1,
+    "is_hod": 1,
+    "is_admin": 1,
+    "assigned_year": 1,
     "avatar_seed": 1,
     "google_picture": 1,
     "teaching_skills": 1,
@@ -151,6 +157,9 @@ def discover():
     # Sort by compatibility score descending
     student_cards.sort(key=lambda x: x["score"], reverse=True)
 
+    is_hod_viewer = bool(current_user.is_authenticated and getattr(current_user, "is_hod", False))
+    hod_year_scope = getattr(current_user, "effective_year_scope", "all") if is_hod_viewer else "all"
+
     return render_template(
         "discover.html",
         student_cards=student_cards,
@@ -162,5 +171,82 @@ def discover():
         active_tab=active_tab,
         received_requests=received_requests,
         sent_requests=sent_requests,
-        connections=connections
+        connections=connections,
+        is_hod_viewer=is_hod_viewer,
+        hod_year_scope=hod_year_scope,
     )
+
+
+@discover_bp.route("/discover/promote-teacher/<user_id>", methods=["POST"])
+@login_required
+def promote_teacher(user_id):
+    """
+    Allows an HOD to promote an eligible peer on Skill Exchange (/discover)
+    to Teacher at the HOD's assigned Year, granting Teacher Workspace access.
+    Strictly denied (HTTP 403) for all non-HOD users.
+    """
+    is_ajax = (
+        request.is_json
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in (request.headers.get("Accept") or "")
+    )
+    if not getattr(current_user, "is_hod", False):
+        if is_ajax:
+            return jsonify({"success": False, "error": "Access Denied: HOD privileges required."}), 403
+        abort(403)
+
+    target = User.get_by_id(user_id)
+    if not target:
+        if is_ajax:
+            return jsonify({"success": False, "error": "User not found."}), 404
+        abort(404)
+
+    if target.is_admin or target.is_hod or target.is_teacher:
+        msg = "This user already holds an Admin, HOD, or Teacher role."
+        if is_ajax:
+            return jsonify({"success": False, "error": msg}), 400
+        flash(msg, "warning")
+        return redirect(url_for("discover.discover"))
+
+    hod_year = getattr(current_user, "effective_year_scope", "all") or "all"
+    target.role = "teacher"
+    target._data["is_teacher"] = True
+    target._data["is_hod"] = False
+    target.assigned_year = hod_year
+    target._data["assigned_year"] = hod_year
+    if not target._data.get("teacher_title"):
+        target._data["teacher_title"] = "Faculty Teacher"
+    target.save()
+
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    db.authorized_teachers.update_one(
+        {"email": target.email},
+        {"$set": {
+            "email": target.email,
+            "title": target._data.get("teacher_title", "Faculty Teacher"),
+            "is_hod": False,
+            "assigned_year": hod_year,
+            "hod_department": getattr(current_user, "hod_department", "") or "",
+            "hod_college": getattr(current_user, "hod_college", "") or "",
+            "appointed_by": getattr(current_user, "email", "hod"),
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True
+    )
+    User._user_cache.pop(str(target.id), None)
+
+    year_label = target.assigned_year_label or ("All Years" if hod_year == "all" else f"Year {hod_year}")
+    msg = f"{target.name} promoted to Teacher ({year_label}) with Teacher Workspace access."
+    if is_ajax:
+        return jsonify({
+            "success": True,
+            "user_id": str(target.id),
+            "role_badge": "Teacher",
+            "assigned_year": hod_year,
+            "assigned_year_label": year_label,
+            "message": msg,
+        })
+
+    flash(msg, "success")
+    return redirect(url_for("discover.discover"))

@@ -123,11 +123,14 @@ def edit_profile():
     return render_template("edit_profile.html", user=current_user)
 
 
-def _find_matching_hod(db, college, branch):
-    """Automatically locates the best-matching HOD for a student's College + Branch."""
+def _find_matching_hod(db, college, branch, year=None):
+    """Automatically locates the best-matching HOD for a student's College + Branch + Year."""
+    import re as _re
     hod_docs = list(db.users.find({"$or": [{"role": "hod"}, {"is_hod": True}]}))
     c_low = (college or "").strip().lower()
     b_low = (branch or "").strip().lower()
+    m_yr = _re.search(r"([1-4])", str(year or ""))
+    stu_year_str = m_yr.group(1) if m_yr else ""
     best_user = None
     best_score = -1
     for d in hod_docs:
@@ -138,7 +141,15 @@ def _find_matching_hod(db, college, branch):
         b_match = (hb == b_low) or (hb in ("", "all", "all branches"))
         if not (c_match and b_match):
             continue
-        score = (2 if hc == c_low else 0) + (2 if hb == b_low else 0)
+        h_year = h.effective_year_scope
+        if h_year != "all":
+            if not stu_year_str or h_year != stu_year_str:
+                continue
+        score = (
+            (2 if hc == c_low else 0)
+            + (2 if hb == b_low else 0)
+            + (3 if (stu_year_str and h_year == stu_year_str) else 0)
+        )
         if score > best_score:
             best_score = score
             best_user = h
@@ -169,7 +180,7 @@ def academic_setup():
             flash("Please fill in your Name, College, Year, Semester (1-8), and Branch.", "warning")
             return render_template("academic_setup.html", user=current_user, next_url=next_url)
 
-        matched_hod = _find_matching_hod(db, college, branch)
+        matched_hod = _find_matching_hod(db, college, branch, year=year)
         new_hod_id = str(matched_hod.id) if matched_hod else ""
         new_hod_name = matched_hod.name if matched_hod else f"HOD ({college} - {branch})"
 

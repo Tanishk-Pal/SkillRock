@@ -20,7 +20,7 @@ from flask_login import login_required, current_user
 from models.academic_assessment import (
     AcademicSubject, AcademicQuestion, CollegeAssessment, CollegeAssessmentAttempt, seed_default_academic_curriculum, IST
 )
-from models.mongo import get_db, _to_obj_id, slugify, User
+from models.mongo import get_db, _to_obj_id, slugify, User, normalize_assigned_year
 from services.question_importer import (
     parse_excel_or_csv,
     generate_sample_excel_bytes,
@@ -39,6 +39,66 @@ def _require_teacher_or_admin():
     if not (getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
         flash("Access Denied: Teacher, HOD, or Administrator privileges required.", "danger")
         abort(403)
+
+
+def _user_year_scope(user):
+    """Returns 'all' for Admins or unset/All Years faculty, else '1'..'4'."""
+    if not user or getattr(user, "is_admin", False):
+        return "all"
+    scope = getattr(user, "effective_year_scope", None)
+    if scope in ("1", "2", "3", "4"):
+        return scope
+    norm = normalize_assigned_year(getattr(user, "assigned_year", ""), default="")
+    return norm if norm in ("1", "2", "3", "4") else "all"
+
+
+def _year_matches_scope(year_val, year_scope):
+    """Checks if a subject/assessment year matches the given faculty year_scope."""
+    if not year_scope or year_scope == "all":
+        return True
+    norm = normalize_assigned_year(year_val, default="")
+    return norm == year_scope
+
+
+def _can_access_assessment(user, assessment):
+    """Checks whether user (Admin/HOD/Teacher) can view/manage an assessment within Year scope."""
+    if not user or not assessment:
+        return False
+    if getattr(user, "is_admin", False):
+        return True
+    year_scope = _user_year_scope(user)
+    if year_scope != "all" and not _year_matches_scope(getattr(assessment, "academic_year", ""), year_scope):
+        return False
+    if str(getattr(assessment, "teacher_id", "")) == str(user.id):
+        return True
+    if getattr(user, "is_hod", False):
+        hc = (getattr(user, "hod_college", "") or "all").strip().lower()
+        hb = (getattr(user, "hod_department", "") or "all").strip().lower()
+        ac = (getattr(assessment, "college", "") or "").strip().lower()
+        ad = (getattr(assessment, "department", "") or "").strip().lower()
+        c_ok = hc in ("", "all", "all colleges") or not ac or ac == hc
+        b_ok = hb in ("", "all", "all branches") or not ad or ad in ("all", "general", "all branches", "b.tech") or ad == hb
+        return bool(c_ok and b_ok)
+    return False
+
+
+def _get_scoped_workspace_students(db, user):
+    """Returns student accounts scoped to the faculty user's assigned Year (or all years)."""
+    year_scope = _user_year_scope(user)
+    stu_docs = list(db.users.find({
+        "role": {"$nin": ["admin", "teacher", "hod"]},
+        "is_admin": {"$ne": True},
+        "is_teacher": {"$ne": True},
+        "is_hod": {"$ne": True},
+        "email": {"$ne": "palt51419@gmail.com"},
+    }).sort("created_at", -1))
+    students = [User(d) for d in stu_docs]
+    if year_scope != "all":
+        students = [
+            s for s in students
+            if getattr(s, "academic_year_num", None) is not None and str(s.academic_year_num) == year_scope
+        ]
+    return students
 
 
 def student_matches_assessment(user, assessment):
@@ -108,13 +168,29 @@ def assessments_dashboard():
     # 7-day retention policy: automatically clean up tests and attempts expired > 7 days
     CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
-    # Teachers see their own assessments, Admins see platform-wide
+    # Teachers see their own assessments (scoped by Year), HODs see Year+Dept/Own assessments, Admins see all
     is_adm = getattr(current_user, "is_admin", False)
-    test_filter = {} if is_adm else {"teacher_id": str(current_user.id)}
+    is_hod = getattr(current_user, "is_hod", False)
+    year_scope = _user_year_scope(current_user)
 
-    all_tests = CollegeAssessment.find_all(test_filter)
-    all_subjects = AcademicSubject.find_all({"is_active": True})
-    all_questions = AcademicQuestion.find_all({} if is_adm else {"teacher_id": str(current_user.id)})
+    if is_adm or is_hod:
+        raw_tests = CollegeAssessment.find_all({})
+    else:
+        raw_tests = CollegeAssessment.find_all({"teacher_id": str(current_user.id)})
+    all_tests = [t for t in raw_tests if _can_access_assessment(current_user, t)]
+
+    raw_subjects = AcademicSubject.find_all({"is_active": True})
+    if year_scope != "all":
+        all_subjects = [s for s in raw_subjects if _year_matches_scope(getattr(s, "year", ""), year_scope)]
+    else:
+        all_subjects = raw_subjects
+
+    raw_questions = AcademicQuestion.find_all({} if is_adm else {"teacher_id": str(current_user.id)})
+    if year_scope != "all":
+        in_scope_subject_ids = {str(s.id) for s in all_subjects}
+        all_questions = [q for q in raw_questions if str(getattr(q, "subject_id", "")) in in_scope_subject_ids]
+    else:
+        all_questions = raw_questions
 
     # Compute Statistics
     total_subjects = len(all_subjects)
@@ -132,12 +208,27 @@ def assessments_dashboard():
 
     active_tab = request.args.get("tab", "overview").strip().lower()
 
-    # HOD / Admin Student Approval Queue
+    # Year-scoped student roster for workspace
+    workspace_students = _get_scoped_workspace_students(db, current_user)
+
+    # HOD / Admin Student Approval Queue & HOD Teacher Management list
     hod_students = []
     pending_hod_students = 0
-    if getattr(current_user, "is_hod", False) or is_adm:
+    hod_teachers = []
+    if is_hod or is_adm:
         hod_students = _get_hod_matched_students(db, current_user)
         pending_hod_students = sum(1 for u in hod_students if getattr(u, "hod_approval_status", "") == "pending")
+        raw_teacher_docs = list(db.users.find({
+            "$or": [{"role": "teacher"}, {"is_teacher": True}],
+            "role": {"$nin": ["admin", "hod"]},
+            "is_admin": {"$ne": True},
+            "is_hod": {"$ne": True},
+        }).sort("created_at", -1))
+        raw_teachers = [User(d) for d in raw_teacher_docs]
+        if year_scope != "all":
+            hod_teachers = [t for t in raw_teachers if _user_year_scope(t) == year_scope]
+        else:
+            hod_teachers = raw_teachers
 
     return render_template(
         "teacher/dashboard.html",
@@ -154,16 +245,26 @@ def assessments_dashboard():
         attempts=all_attempts[:15],
         hod_students=hod_students,
         pending_hod_students=pending_hod_students,
+        workspace_students=workspace_students,
+        hod_teachers=hod_teachers,
+        year_scope=year_scope,
+        assigned_year=year_scope,
+        assigned_year_label="All Years" if year_scope == "all" else f"Year {year_scope}",
         active_tab=active_tab
     )
 
 
 def _hod_can_review_student(hod_user, student):
-    """Checks whether an Admin or HOD owns/matches a student's College & Branch."""
+    """Checks whether an Admin or HOD owns/matches a student's Year, College & Branch."""
     if getattr(hod_user, "is_admin", False):
         return True
     if not getattr(hod_user, "is_hod", False):
         return False
+    year_scope = _user_year_scope(hod_user)
+    if year_scope != "all":
+        stu_year = getattr(student, "academic_year_num", None)
+        if stu_year is None or str(stu_year) != year_scope:
+            return False
     if str(getattr(student, "assigned_hod_id", "") or "") == str(hod_user.id):
         return True
     hc = (getattr(hod_user, "hod_college", "") or "all").strip().lower()
@@ -316,6 +417,16 @@ def subject_create():
         flash("Subject name is required.", "danger")
         return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
 
+    year_scope = _user_year_scope(current_user)
+    if year_scope != "all":
+        if not _year_matches_scope(year, year_scope):
+            msg = f"Access Denied: Your workspace is scoped to Year {year_scope}."
+            if is_ajax:
+                return jsonify({"success": False, "error": msg}), 403
+            flash(msg, "danger")
+            abort(403)
+        year = year_scope
+
     subject = AcademicSubject.create_custom_subject(
         name=name,
         code=code,
@@ -368,11 +479,23 @@ def assessment_create():
     # 7-day retention policy: automatically clean up tests and attempts expired > 7 days
     CollegeAssessment.cleanup_expired_assessments(retention_days=7)
 
+    year_scope = _user_year_scope(current_user)
+
     if request.method == "POST":
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
         subject_id = request.form.get("subject_id", "").strip()
-        academic_year = request.form.get("academic_year", "1").strip()
+        academic_year = request.form.get("academic_year", year_scope if year_scope != "all" else "1").strip()
+        if year_scope != "all":
+            if not _year_matches_scope(academic_year, year_scope):
+                flash(f"Access Denied: Your workspace is scoped to Year {year_scope}.", "danger")
+                abort(403)
+            academic_year = year_scope
+            if subject_id and subject_id != "__new__":
+                selected_sub = AcademicSubject.get_by_id(subject_id)
+                if selected_sub and not _year_matches_scope(getattr(selected_sub, "year", ""), year_scope):
+                    flash(f"Access Denied: Selected subject belongs to Year {selected_sub.year}, outside your Year {year_scope} scope.", "danger")
+                    abort(403)
         try:
             semester = int(request.form.get("semester", 1))
         except (ValueError, TypeError):
@@ -515,13 +638,16 @@ def assessment_create():
         return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
 
     all_subjects = AcademicSubject.find_all({"is_active": True})
+    if year_scope != "all":
+        all_subjects = [s for s in all_subjects if _year_matches_scope(getattr(s, "year", ""), year_scope)]
     available_questions = AcademicQuestion.find_all({"is_published": True})
 
     return render_template(
         "teacher/assessment_form.html",
         subjects=all_subjects,
         questions=available_questions,
-        assessment=None
+        assessment=None,
+        year_scope=year_scope
     )
 
 
@@ -537,19 +663,31 @@ def assessment_edit(aid):
         flash("Examination record not found.", "warning")
         return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
 
-    is_adm = getattr(current_user, "is_admin", False)
-    if not is_adm and str(assessment.teacher_id) != str(current_user.id):
-        flash("Access Denied: You can only edit examinations you created.", "danger")
-        return redirect(url_for("teacher.assessments_dashboard", tab="tests"))
+    if not _can_access_assessment(current_user, assessment):
+        flash("Access Denied: This examination is outside your assigned Year or ownership scope.", "danger")
+        abort(403)
 
     db = get_db()
+    year_scope = _user_year_scope(current_user)
     all_subjects = AcademicSubject.find_all({"is_active": True})
+    if year_scope != "all":
+        all_subjects = [s for s in all_subjects if _year_matches_scope(getattr(s, "year", ""), year_scope)]
 
     if request.method == "POST":
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
         subject_id = request.form.get("subject_id", "").strip()
-        academic_year = request.form.get("academic_year", "1").strip()
+        academic_year = request.form.get("academic_year", year_scope if year_scope != "all" else "1").strip()
+        if year_scope != "all":
+            if not _year_matches_scope(academic_year, year_scope):
+                flash(f"Access Denied: Your workspace is scoped to Year {year_scope}.", "danger")
+                abort(403)
+            academic_year = year_scope
+            if subject_id and subject_id != "__new__":
+                selected_sub = AcademicSubject.get_by_id(subject_id)
+                if selected_sub and not _year_matches_scope(getattr(selected_sub, "year", ""), year_scope):
+                    flash(f"Access Denied: Selected subject belongs to Year {selected_sub.year}, outside your Year {year_scope} scope.", "danger")
+                    abort(403)
         try:
             semester = int(request.form.get("semester", 1))
         except (ValueError, TypeError):
@@ -671,7 +809,8 @@ def assessment_edit(aid):
         subjects=all_subjects,
         exam_date_val=exam_date_val,
         start_time_val=start_time_val,
-        end_time_val=end_time_val
+        end_time_val=end_time_val,
+        year_scope=year_scope
     )
 
 
@@ -685,10 +824,10 @@ def assessment_delete(aid):
         flash("Assessment not found.", "warning")
         return redirect(url_for("teacher.assessments_dashboard"))
 
-    # Protect assessments belonging to another teacher unless admin
-    if not getattr(current_user, "is_admin", False) and assessment.teacher_id != str(current_user.id):
-        flash("You are not authorized to delete another teacher's assessment.", "danger")
-        return redirect(url_for("teacher.assessments_dashboard"))
+    # Protect assessments outside user's Year / ownership scope
+    if not _can_access_assessment(current_user, assessment):
+        flash("Access Denied: You are not authorized to delete this assessment.", "danger")
+        abort(403)
 
     title = assessment.title
     assessment.delete()
@@ -705,6 +844,9 @@ def assessment_publish_results(aid):
     if not assessment:
         flash("Assessment not found.", "warning")
         return redirect(url_for("teacher.assessments_dashboard"))
+    if not _can_access_assessment(current_user, assessment):
+        flash("Access Denied: This assessment is outside your Year scope.", "danger")
+        abort(403)
 
     assessment.result_published = True
     assessment.result_publish_date = datetime.now(timezone.utc)
@@ -797,6 +939,13 @@ def question_create():
         return redirect(request.referrer or url_for("teacher.assessments_dashboard", tab="questions"))
 
     subject = AcademicSubject.get_by_id(subject_id)
+    year_scope = _user_year_scope(current_user)
+    if subject and year_scope != "all" and not _year_matches_scope(getattr(subject, "year", ""), year_scope):
+        msg = f"Access Denied: Subject '{subject.name}' is outside your Year {year_scope} scope."
+        if is_ajax:
+            return jsonify({"success": False, "error": msg}), 403
+        flash(msg, "danger")
+        abort(403)
     subject_name = subject.name if subject else "General Subject"
 
     # Format options for MCQs, or empty for Paragraph / Descriptive questions
@@ -866,6 +1015,15 @@ def question_delete(qid):
     _require_teacher_or_admin()
     q = AcademicQuestion.get_by_id(qid)
     if q:
+        is_adm = getattr(current_user, "is_admin", False)
+        if not is_adm:
+            year_scope = _user_year_scope(current_user)
+            if not getattr(current_user, "is_hod", False) and str(getattr(q, "teacher_id", "")) != str(current_user.id):
+                abort(403)
+            if year_scope != "all" and getattr(q, "subject_id", ""):
+                subj = AcademicSubject.get_by_id(q.subject_id)
+                if subj and not _year_matches_scope(getattr(subj, "year", ""), year_scope):
+                    abort(403)
         q.delete()
         flash("Question removed from bank.", "info")
     return redirect(url_for("teacher.assessments_dashboard", tab="questions"))
@@ -886,6 +1044,9 @@ def attempt_grade(attempt_id):
         return redirect(url_for("teacher.assessments_dashboard"))
 
     assessment = CollegeAssessment.get_by_id(attempt.assessment_id)
+    if assessment and not _can_access_assessment(current_user, assessment):
+        flash("Access Denied: This submission is outside your Year scope.", "danger")
+        abort(403)
 
     if request.method == "POST":
         old_score = attempt.score
@@ -936,6 +1097,8 @@ def assessment_export_csv(aid):
     assessment = CollegeAssessment.get_by_id(aid)
     if not assessment:
         abort(404)
+    if not _can_access_assessment(current_user, assessment):
+        abort(403)
 
     attempts = CollegeAssessmentAttempt.find_by_assessment(aid)
     output = io.StringIO()
@@ -1004,6 +1167,8 @@ def assessment_whatsapp_share(aid):
     assessment = CollegeAssessment.get_by_id(aid)
     if not assessment:
         abort(404)
+    if not _can_access_assessment(current_user, assessment):
+        abort(403)
 
     attempts = CollegeAssessmentAttempt.find_by_assessment(aid)
     submitted_attempts = [a for a in attempts if a.status in [CollegeAssessmentAttempt.STATUS_SUBMITTED, CollegeAssessmentAttempt.STATUS_EVALUATED]]
@@ -1449,9 +1614,13 @@ def student_assessment_result(attempt_id):
         flash("Assessment record not found.", "warning")
         return redirect(url_for("test_series.landing"))
 
-    # Only student themselves or teachers/admins can view
+    # Only student themselves or teachers/HODs/admins can view
     is_owner = attempt.user_id == str(current_user.id)
-    is_faculty = getattr(current_user, "is_teacher", False) or getattr(current_user, "is_admin", False)
+    is_faculty = (
+        getattr(current_user, "is_teacher", False)
+        or getattr(current_user, "is_hod", False)
+        or getattr(current_user, "is_admin", False)
+    )
     if not (is_owner or is_faculty):
         flash("You are not authorized to view this result.", "danger")
         return redirect(url_for("test_series.landing"))
@@ -1560,3 +1729,144 @@ def download_questions_import_template():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=skillrock_questions_template.xlsx"},
     )
+
+
+@teacher_bp.route("/hod/teachers/create", methods=["POST"])
+@login_required
+def hod_create_teacher():
+    """
+    Allows an HOD (or Admin) to create or promote a non-admin/non-HOD user to Teacher
+    at the HOD's assigned Year, granting them Teacher Workspace (/teacher/assessments) access.
+    """
+    is_ajax = (
+        request.is_json
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in (request.headers.get("Accept") or "")
+    )
+    if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        if is_ajax:
+            return jsonify({"success": False, "error": "Access Denied: HOD or Administrator privileges required."}), 403
+        flash("Access Denied: HOD or Administrator privileges required.", "danger")
+        abort(403)
+
+    if request.is_json:
+        data = request.get_json() or {}
+        email = str(data.get("email", "")).strip().lower()
+        name = str(data.get("name", "")).strip()
+        password = str(data.get("password", "")).strip()
+        teacher_title = str(data.get("teacher_title", "")).strip() or "Faculty Teacher"
+        req_year_raw = str(data.get("assigned_year", "")).strip()
+        user_id = str(data.get("user_id", "")).strip()
+    else:
+        email = request.form.get("email", "").strip().lower()
+        name = request.form.get("name", "").strip()
+        password = request.form.get("password", "").strip()
+        teacher_title = request.form.get("teacher_title", "").strip() or "Faculty Teacher"
+        req_year_raw = request.form.get("assigned_year", "").strip()
+        user_id = request.form.get("user_id", "").strip()
+
+    hod_scope = _user_year_scope(current_user)
+    if hod_scope != "all":
+        if req_year_raw:
+            norm_req = normalize_assigned_year(req_year_raw)
+            if norm_req is None or norm_req != hod_scope:
+                msg = f"Access Denied: Your HOD account can only appoint Teachers for Year {hod_scope}."
+                if is_ajax:
+                    return jsonify({"success": False, "error": msg}), 403
+                flash(msg, "danger")
+                abort(403)
+        target_year = hod_scope
+    else:
+        target_year = normalize_assigned_year(req_year_raw, default="all")
+        if target_year is None:
+            msg = "Please select a valid Assigned Year (Years 1–4 or All Years)."
+            if is_ajax:
+                return jsonify({"success": False, "error": msg}), 400
+            flash(msg, "danger")
+            return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))
+
+    existing = User.get_by_id(user_id) if user_id else None
+    if not existing and email:
+        existing = User.get_by_email(email)
+    if existing and not email:
+        email = existing.email
+
+    if not email or "@" not in email:
+        msg = "Please provide a valid email address for the Teacher."
+        if is_ajax:
+            return jsonify({"success": False, "error": msg}), 400
+        flash(msg, "danger")
+        return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))
+
+    if existing and (existing.is_admin or existing.is_hod):
+        msg = "Cannot overwrite or downgrade an existing Admin or HOD account."
+        if is_ajax:
+            return jsonify({"success": False, "error": msg}), 403
+        flash(msg, "danger")
+        abort(403)
+
+    if existing:
+        existing.role = "teacher"
+        existing._data["is_teacher"] = True
+        existing._data["is_hod"] = False
+        existing.assigned_year = target_year
+        existing._data["assigned_year"] = target_year
+        if name:
+            existing.name = name
+        if password and len(password) >= 6:
+            existing.set_password(password)
+        existing._data["teacher_title"] = teacher_title
+        existing.save()
+        target_user = existing
+        action_word = "promoted"
+    else:
+        display_name = name or email.split("@")[0].replace(".", " ").title()
+        target_user = User({
+            "name": display_name,
+            "email": email,
+            "role": "teacher",
+            "is_teacher": True,
+            "is_hod": False,
+            "assigned_year": target_year,
+            "teacher_title": teacher_title,
+            "college": getattr(current_user, "hod_college", "") or "",
+            "branch": getattr(current_user, "hod_department", "") or "",
+            "is_verified": True,
+        })
+        if password and len(password) >= 6:
+            target_user.set_password(password)
+        target_user.save()
+        action_word = "created"
+
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    db.authorized_teachers.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "title": teacher_title,
+            "is_hod": False,
+            "assigned_year": target_year,
+            "hod_department": getattr(current_user, "hod_department", "") or "",
+            "hod_college": getattr(current_user, "hod_college", "") or "",
+            "appointed_by": getattr(current_user, "email", "hod"),
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True
+    )
+    User._user_cache.pop(str(target_user.id), None)
+
+    year_label = "All Years" if target_year == "all" else f"Year {target_year}"
+    msg = f"Teacher {target_user.name} ({email}) {action_word} for {year_label} with Teacher Workspace access."
+    if is_ajax:
+        return jsonify({
+            "success": True,
+            "user_id": str(target_user.id),
+            "email": target_user.email,
+            "assigned_year": target_year,
+            "assigned_year_label": year_label,
+            "message": msg,
+        })
+
+    flash(msg, "success")
+    return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))

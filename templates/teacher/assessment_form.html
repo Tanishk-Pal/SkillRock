@@ -73,10 +73,14 @@
                         Academic Year *
                     </label>
                     <select name="academic_year" id="academicYearSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
+                        {% if year_scope and year_scope != 'all' %}
+                        <option value="{{ year_scope }}" selected>Year {{ year_scope }} (Assigned Scope)</option>
+                        {% else %}
                         <option value="1" {% if assessment and assessment.academic_year == '1' %}selected{% endif %}>First Year (1st Year)</option>
                         <option value="2" {% if assessment and assessment.academic_year == '2' %}selected{% endif %}>Second Year (2nd Year)</option>
                         <option value="3" {% if assessment and assessment.academic_year == '3' %}selected{% endif %}>Third Year (3rd Year)</option>
                         <option value="4" {% if assessment and assessment.academic_year == '4' %}selected{% endif %}>Fourth Year (4th Year)</option>
+                        {% endif %}
                     </select>
                 </div>
 
@@ -85,9 +89,16 @@
                         Semester *
                     </label>
                     <select name="semester" id="semesterSelect" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 11px 14px; width: 100%;">
-                        {% for sem in range(1, 9) %}
-                        <option value="{{ sem }}" {% if assessment and assessment.semester == sem %}selected{% endif %}>Semester {{ sem }} ({{ sem }}{% if sem == 1 %}st{% elif sem == 2 %}nd{% elif sem == 3 %}rd{% else %}th{% endif %} Sem)</option>
-                        {% endfor %}
+                        {% if year_scope and year_scope != 'all' %}
+                            {% set sem_start = (year_scope|int - 1) * 2 + 1 %}
+                            {% for sem in [sem_start, sem_start + 1] %}
+                            <option value="{{ sem }}" {% if assessment and assessment.semester == sem %}selected{% endif %}>Semester {{ sem }}</option>
+                            {% endfor %}
+                        {% else %}
+                            {% for sem in range(1, 9) %}
+                            <option value="{{ sem }}" {% if assessment and assessment.semester == sem %}selected{% endif %}>Semester {{ sem }} ({{ sem }}{% if sem == 1 %}st{% elif sem == 2 %}nd{% elif sem == 3 %}rd{% else %}th{% endif %} Sem)</option>
+                            {% endfor %}
+                        {% endif %}
                     </select>
                 </div>
 
@@ -402,10 +413,14 @@
                 <div>
                     <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Academic Year *</label>
                     <select id="modalSubjYear" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
+                        {% if year_scope and year_scope != 'all' %}
+                        <option value="{{ year_scope }}" selected>Year {{ year_scope }}</option>
+                        {% else %}
                         <option value="1">Year 1 (1st Year)</option>
                         <option value="2">Year 2 (2nd Year)</option>
                         <option value="3">Year 3 (3rd Year)</option>
                         <option value="4">Year 4 (4th Year)</option>
+                        {% endif %}
                     </select>
                 </div>
             </div>
@@ -414,9 +429,16 @@
                 <div>
                     <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 5px;">Semester *</label>
                     <select id="modalSubjSem" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 12px; width: 100%;">
-                        {% for s in range(1, 9) %}
-                        <option value="{{ s }}">Semester {{ s }}</option>
-                        {% endfor %}
+                        {% if year_scope and year_scope != 'all' %}
+                            {% set sem_start = (year_scope|int - 1) * 2 + 1 %}
+                            {% for s in [sem_start, sem_start + 1] %}
+                            <option value="{{ s }}">Semester {{ s }}</option>
+                            {% endfor %}
+                        {% else %}
+                            {% for s in range(1, 9) %}
+                            <option value="{{ s }}">Semester {{ s }}</option>
+                            {% endfor %}
+                        {% endif %}
                     </select>
                 </div>
                 <div>
