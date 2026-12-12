@@ -936,6 +936,31 @@ class User(UserMixin):
 
     _user_cache = {}
     _user_cache_ttl = 30  # seconds
+    _auth_teachers_cache = None
+    _auth_teachers_cache_time = 0.0
+    _auth_teachers_cache_ttl = 60  # seconds
+
+    @classmethod
+    def invalidate_auth_teachers_cache(cls):
+        cls._auth_teachers_cache = None
+        cls._auth_teachers_cache_time = 0.0
+
+    @classmethod
+    def _get_auth_teachers_map(cls, db):
+        """O(1) in-memory hash map of authorized_teachers keyed by lowercase email."""
+        import time
+        now = time.time()
+        if cls._auth_teachers_cache is not None and (now - cls._auth_teachers_cache_time < cls._auth_teachers_cache_ttl):
+            return cls._auth_teachers_cache
+        docs = list(db.authorized_teachers.find({}))
+        mapping = {}
+        for d in docs:
+            em = (d.get("email") or "").strip().lower()
+            if em:
+                mapping[em] = d
+        cls._auth_teachers_cache = mapping
+        cls._auth_teachers_cache_time = now
+        return mapping
 
     @classmethod
     def create(cls, **kwargs):
@@ -945,13 +970,13 @@ class User(UserMixin):
 
     @classmethod
     def _sync_authorized_faculty_doc(cls, db, doc):
-        """Auto-promotes a pre-authorized Teacher or HOD record and persists it."""
+        """Auto-promotes a pre-authorized Teacher or HOD record using an O(1) cached map."""
         if not doc or doc.get("role") == "admin":
             return doc
         email_low = (doc.get("email") or "").strip().lower()
         if not email_low:
             return doc
-        auth_t = db.authorized_teachers.find_one({"email": email_low})
+        auth_t = cls._get_auth_teachers_map(db).get(email_low)
         if not auth_t:
             return doc
         is_hod_auth = bool(auth_t.get("is_hod")) or ("hod" in str(auth_t.get("title") or "").lower())

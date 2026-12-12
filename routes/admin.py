@@ -2740,6 +2740,8 @@ def teachers_assign():
         upsert=True
     )
 
+    User.invalidate_auth_teachers_cache()
+
     # 2. Update existing user record if already registered
     existing_user = User.get_by_email(email)
     year_label = "All Years" if assigned_year == "all" else f"Year {assigned_year}"
@@ -2871,6 +2873,7 @@ def teachers_remove(user_id):
     target_user._data["assigned_year"] = ""
     target_user.save()
     db.authorized_teachers.delete_one({"email": target_user.email})
+    User.invalidate_auth_teachers_cache()
 
     flash(f"Revoked teacher privileges for {target_user.name} ({target_user.email}).", "info")
     return redirect(url_for("admin.teachers_list"))

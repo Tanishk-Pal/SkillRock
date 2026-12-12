@@ -235,6 +235,7 @@ def promote_teacher(user_id):
         upsert=True
     )
     User._user_cache.pop(str(target.id), None)
+    User.invalidate_auth_teachers_cache()
 
     year_label = target.assigned_year_label or ("All Years" if hod_year == "all" else f"Year {hod_year}")
     msg = f"{target.name} promoted to Teacher ({year_label}) with Teacher Workspace access."
@@ -249,4 +250,53 @@ def promote_teacher(user_id):
         })
 
     flash(msg, "success")
+    return redirect(url_for("discover.discover"))
+
+
+@discover_bp.route("/discover/demote-teacher/<user_id>", methods=["POST"])
+@login_required
+def demote_teacher(user_id):
+    """
+    Allows an HOD (or Admin) to demote a Teacher back to Student from Skill Exchange (/discover).
+    Strictly denied (HTTP 403) for non-HOD/non-Admin users.
+    """
+    is_ajax = (
+        request.is_json
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in (request.headers.get("Accept") or "")
+    )
+    if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        if is_ajax:
+            return jsonify({"success": False, "error": "Access Denied: HOD or Admin privileges required."}), 403
+        abort(403)
+
+    target = User.get_by_id(user_id)
+    if not target:
+        if is_ajax:
+            return jsonify({"success": False, "error": "User not found."}), 404
+        abort(404)
+
+    if target.is_admin or target.is_hod:
+        msg = "Cannot demote an Admin or HOD from Skill Exchange."
+        if is_ajax:
+            return jsonify({"success": False, "error": msg}), 400
+        flash(msg, "warning")
+        return redirect(url_for("discover.discover"))
+
+    target.role = "student"
+    target._data["is_teacher"] = False
+    target._data["is_hod"] = False
+    target.assigned_year = ""
+    target._data["assigned_year"] = ""
+    target.save()
+
+    db = get_db()
+    db.authorized_teachers.delete_one({"email": target.email})
+    User._user_cache.pop(str(target.id), None)
+    User.invalidate_auth_teachers_cache()
+
+    msg = f"{target.name} has been demoted to Student."
+    if is_ajax:
+        return jsonify({"success": True, "user_id": str(target.id), "message": msg})
+    flash(msg, "info")
     return redirect(url_for("discover.discover"))

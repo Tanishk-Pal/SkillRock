@@ -4,6 +4,7 @@ Handles real profile viewing, editing, and skill additions/removals in MongoDB.
 Enforces strict server-side authorization.
 """
 
+import time
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 from models import User, Skill, Badge, Session, Connection, SwapRequest
@@ -12,12 +13,28 @@ from services.ai_service import normalize_skill
 
 profile_bp = Blueprint("profile", __name__)
 
+_SKILLS_CACHE = None
+_SKILLS_CACHE_TS = 0.0
+_SKILLS_CACHE_TTL = 300.0  # 5 minutes
+
+
+def _get_cached_skills():
+    global _SKILLS_CACHE, _SKILLS_CACHE_TS
+    now = time.time()
+    if _SKILLS_CACHE is not None and (now - _SKILLS_CACHE_TS < _SKILLS_CACHE_TTL):
+        return _SKILLS_CACHE
+    skills = Skill.find_all()
+    _SKILLS_CACHE = skills
+    _SKILLS_CACHE_TS = now
+    return skills
+
+
 @profile_bp.route("/profile")
 @login_required
 def profile():
     teach_user_skills = current_user.teaching_skills
     learn_user_skills = current_user.learning_skills
-    all_skills = Skill.find_all()
+    all_skills = _get_cached_skills()
     earned_badges = current_user.badges
     all_system_badges = Badge.get_all()
 

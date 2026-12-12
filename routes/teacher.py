@@ -254,6 +254,25 @@ def assessments_dashboard():
     )
 
 
+def _canon_branch(val):
+    s = str(val or "").strip().lower()
+    if s in ("cse", "cs", "computer science", "computer science & engineering", "computer science and engineering", "btech(computer science)"):
+        return "cse"
+    if s in ("it", "information technology"):
+        return "it"
+    if s in ("ece", "electronics", "electronics & communication", "electronics and communication"):
+        return "ece"
+    if s in ("ai", "ai & ml", "aiml", "artificial intelligence"):
+        return "ai"
+    if s in ("ds", "data science"):
+        return "ds"
+    if s in ("me", "mechanical", "mechanical engineering"):
+        return "me"
+    if s in ("ce", "civil", "civil engineering"):
+        return "ce"
+    return s
+
+
 def _hod_can_review_student(hod_user, student):
     """Checks whether an Admin or HOD owns/matches a student's Year, College & Branch."""
     if getattr(hod_user, "is_admin", False):
@@ -268,11 +287,11 @@ def _hod_can_review_student(hod_user, student):
     if str(getattr(student, "assigned_hod_id", "") or "") == str(hod_user.id):
         return True
     hc = (getattr(hod_user, "hod_college", "") or "all").strip().lower()
-    hb = (getattr(hod_user, "hod_department", "") or "all").strip().lower()
+    hb = _canon_branch(getattr(hod_user, "hod_department", "") or "all")
     sc = (getattr(student, "college", "") or "").strip().lower()
-    sb = (getattr(student, "branch", "") or "").strip().lower()
+    sb = _canon_branch(getattr(student, "branch", "") or "")
     c_match = hc in ("", "all", "all colleges") or (sc and sc == hc)
-    b_match = hb in ("", "all", "all branches") or (sb and sb == hb)
+    b_match = hb in ("", "all", "all branches", "general") or (sb and sb == hb)
     return bool(c_match and b_match)
 
 
@@ -352,14 +371,18 @@ def hod_student_decision(user_id):
         flash("Access Denied: HOD or Administrator privileges required.", "danger")
         abort(403)
 
+    next_tab = request.form.get("next_tab", "approvals").strip().lower()
+    if next_tab not in ("approvals", "students"):
+        next_tab = "approvals"
+
     student = User.get_by_id(user_id)
     if not student:
         flash("Student record not found.", "warning")
-        return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
+        return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 
     if not _hod_can_review_student(current_user, student):
-        flash("You can only review students in your assigned College & Branch.", "danger")
-        return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
+        flash("You can only review students in your assigned Year, College & Branch.", "danger")
+        return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 
     decision = request.form.get("decision", "").strip().lower()
     reason = request.form.get("reason", "").strip()
@@ -378,7 +401,7 @@ def hod_student_decision(user_id):
     else:
         flash("Invalid decision action.", "warning")
 
-    return redirect(url_for("teacher.assessments_dashboard", tab="approvals"))
+    return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 
 
 # ==============================================================================
@@ -1855,6 +1878,7 @@ def hod_create_teacher():
         upsert=True
     )
     User._user_cache.pop(str(target_user.id), None)
+    User.invalidate_auth_teachers_cache()
 
     year_label = "All Years" if target_year == "all" else f"Year {target_year}"
     msg = f"Teacher {target_user.name} ({email}) {action_word} for {year_label} with Teacher Workspace access."

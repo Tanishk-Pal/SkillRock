@@ -132,6 +132,7 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
             "title": "HOD",
             "specialization": "General Faculty",
         })
+        User.invalidate_auth_teachers_cache()
         leg = User({"name": "SkillRock HOD", "email": "legacy_hod@skillrock.test", "role": "student"}).save()
         leg_loaded = User.get_by_id(leg.id)
         self.assertTrue(leg_loaded.is_hod)

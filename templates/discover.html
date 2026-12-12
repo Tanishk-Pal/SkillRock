@@ -170,7 +170,42 @@
 
         <!-- Student Cards Grid -->
         {% if student_cards %}
-            <div class="grid-3" id="studentsGrid" style="gap: 20px;">
+            <style>
+                .discover-responsive-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+                    gap: 16px;
+                }
+                .peer-student-card {
+                    padding: 18px !important;
+                    min-width: 0;
+                    overflow: hidden;
+                }
+                .peer-card-actions {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    border-top: 1px solid var(--border-color);
+                    padding-top: 12px;
+                    margin-top: 6px;
+                    align-items: center;
+                }
+                @media (max-width: 640px) {
+                    .discover-responsive-grid {
+                        grid-template-columns: 1fr;
+                        gap: 12px;
+                    }
+                    .peer-student-card {
+                        padding: 14px !important;
+                    }
+                    .peer-card-actions > * {
+                        flex: 1 1 auto !important;
+                        min-width: 88px;
+                        justify-content: center;
+                    }
+                }
+            </style>
+            <div class="discover-responsive-grid" id="studentsGrid">
                 {% for item in student_cards %}
                     {% set student = item.user %}
                     <div class="card student-card peer-student-card" 
@@ -244,7 +279,7 @@
                         </div>
 
                         <!-- 1-Click Instagram Actions -->
-                        <div style="display: flex; gap: 8px; border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 6px; align-items: center;">
+                        <div class="peer-card-actions">
                             <a href="{{ url_for('profile.view_user_profile', user_id=student.id) }}" class="btn btn-secondary btn-sm" style="flex: 0 0 auto; padding: 7px 12px; font-size: 0.8rem; font-weight: 600;">
                                 Profile
                             </a>
@@ -254,7 +289,14 @@
                                 {% elif student.is_hod %}
                                     <span class="badge role-status-badge role-badge-hod" aria-label="Role: HOD" style="flex: 0 0 auto; display: inline-flex; align-items: center; padding: 6px 10px; border-radius: 8px; font-size: 0.76rem; font-weight: 700; background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); cursor: default; user-select: none;">HOD</span>
                                 {% elif student.is_teacher %}
-                                    <span class="badge role-status-badge role-badge-teacher" aria-label="Role: Teacher" style="flex: 0 0 auto; display: inline-flex; align-items: center; padding: 6px 10px; border-radius: 8px; font-size: 0.76rem; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); cursor: default; user-select: none;">Teacher</span>
+                                    <button type="button"
+                                            class="btn btn-sm btn-hod-demote-teacher"
+                                            data-user-id="{{ student.id }}"
+                                            onclick="handleHodDemoteTeacher(this, '{{ student.id }}')"
+                                            style="flex: 0 0 auto; padding: 7px 12px; font-size: 0.8rem; font-weight: 700; background: rgba(239, 68, 68, 0.16); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+                                        <i data-lucide="user-minus" style="width: 13px; height: 13px;"></i>
+                                        <span>Demote</span>
+                                    </button>
                                 {% else %}
                                     <button type="button"
                                             class="btn btn-sm btn-hod-promote-teacher"
@@ -652,6 +694,7 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     };
 
+    {% if current_user.is_authenticated and current_user.is_hod %}
     window.handleHodPromoteTeacher = async function(btn, userId) {
         if (!btn || !userId) return;
         btn.disabled = true;
@@ -668,12 +711,15 @@ document.addEventListener("DOMContentLoaded", function() {
             });
             const data = await res.json();
             if (res.ok && data.success) {
-                const badge = document.createElement("span");
-                badge.className = "badge role-status-badge role-badge-teacher";
-                badge.setAttribute("aria-label", "Role: Teacher");
-                badge.style.cssText = "flex: 0 0 auto; display: inline-flex; align-items: center; padding: 6px 10px; border-radius: 8px; font-size: 0.76rem; font-weight: 700; background: rgba(56, 189, 248, 0.15); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); cursor: default; user-select: none;";
-                badge.textContent = data.role_badge || "Teacher";
-                btn.replaceWith(badge);
+                const demoteBtn = document.createElement("button");
+                demoteBtn.type = "button";
+                demoteBtn.className = "btn btn-sm btn-hod-demote-teacher";
+                demoteBtn.setAttribute("data-user-id", userId);
+                demoteBtn.setAttribute("onclick", `handleHodDemoteTeacher(this, '${userId}')`);
+                demoteBtn.style.cssText = "flex: 0 0 auto; padding: 7px 12px; font-size: 0.8rem; font-weight: 700; background: rgba(239, 68, 68, 0.16); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;";
+                demoteBtn.innerHTML = `<i data-lucide="user-minus" style="width: 13px; height: 13px;"></i><span>Demote</span>`;
+                btn.replaceWith(demoteBtn);
+                if (window.lucide) window.lucide.createIcons();
                 if (typeof showCampusToast === "function") {
                     showCampusToast(data.message || "Promoted to Teacher!", "success");
                 }
@@ -692,6 +738,51 @@ document.addEventListener("DOMContentLoaded", function() {
             }
         }
     };
+
+    window.handleHodDemoteTeacher = async function(btn, userId) {
+        if (!btn || !userId) return;
+        btn.disabled = true;
+        const originalHtml = btn.innerHTML;
+        btn.innerHTML = `<span>Demoting...</span>`;
+
+        try {
+            const res = await fetch(`/discover/demote-teacher/${encodeURIComponent(userId)}`, {
+                method: "POST",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Accept": "application/json"
+                }
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                const promoteBtn = document.createElement("button");
+                promoteBtn.type = "button";
+                promoteBtn.className = "btn btn-sm btn-hod-promote-teacher";
+                promoteBtn.setAttribute("data-user-id", userId);
+                promoteBtn.setAttribute("onclick", `handleHodPromoteTeacher(this, '${userId}')`);
+                promoteBtn.style.cssText = "flex: 0 0 auto; padding: 7px 12px; font-size: 0.8rem; font-weight: 700; background: rgba(56, 189, 248, 0.16); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;";
+                promoteBtn.innerHTML = `<i data-lucide="graduation-cap" style="width: 13px; height: 13px;"></i><span>Teacher</span>`;
+                btn.replaceWith(promoteBtn);
+                if (window.lucide) window.lucide.createIcons();
+                if (typeof showCampusToast === "function") {
+                    showCampusToast(data.message || "Demoted to Student.", "info");
+                }
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+                if (typeof showCampusToast === "function") {
+                    showCampusToast((data && data.error) || "Failed to demote user.", "warning");
+                }
+            }
+        } catch (err) {
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+            if (typeof showCampusToast === "function") {
+                showCampusToast("Request failed. Please try again.", "warning");
+            }
+        }
+    };
+    {% endif %}
 
     // Initialize icons in newly rendered elements
     if (window.lucide) {

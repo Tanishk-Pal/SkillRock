@@ -32,6 +32,7 @@ class HodTeacherYearScopingTestCase(unittest.TestCase):
         self.client = app.test_client()
         self.db = get_db()
         User._user_cache.clear()
+        User.invalidate_auth_teachers_cache()
         for col in [
             "users",
             "authorized_teachers",
@@ -99,6 +100,7 @@ class HodTeacherYearScopingTestCase(unittest.TestCase):
 
     def tearDown(self):
         User._user_cache.clear()
+        User.invalidate_auth_teachers_cache()
         with self.client.session_transaction() as sess:
             sess.clear()
 
@@ -580,10 +582,11 @@ class HodTeacherYearScopingTestCase(unittest.TestCase):
 
         self.assertIn(f'data-user-id="{self.stu_y1.id}"', html)
         self.assertIn("btn-hod-promote-teacher", html)
-        self.assertNotIn(f'data-user-id="{existing_teacher.id}"', html)
+        self.assertIn(f'handleHodDemoteTeacher(this, \'{existing_teacher.id}\')', html)
+        self.assertNotIn(f'handleHodPromoteTeacher(this, \'{existing_teacher.id}\')', html)
         self.assertNotIn(f'data-user-id="{existing_hod.id}"', html)
         self.assertNotIn(f'data-user-id="{self.admin.id}"', html)
-        self.assertIn("role-badge-teacher", html)
+        self.assertIn("btn-hod-demote-teacher", html)
         self.assertIn("role-badge-hod", html)
         self.assertIn("role-badge-admin", html)
 
@@ -605,9 +608,10 @@ class HodTeacherYearScopingTestCase(unittest.TestCase):
         self.assertEqual(promoted.assigned_year, "2")
         self.assertIsNotNone(self.db.authorized_teachers.find_one({"email": self.stu_y1.email, "assigned_year": "2"}))
 
-        # Re-loading /discover no longer shows promotion button for promoted user
+        # Re-loading /discover shows red Demote button (not Teacher promotion button) for promoted user
         disc_after = self.client.get("/discover").data.decode("utf-8")
-        self.assertNotIn(f'data-user-id="{self.stu_y1.id}"', disc_after)
+        self.assertIn("btn-hod-demote-teacher", disc_after)
+        self.assertIn(f'onclick="handleHodDemoteTeacher(this, \'{self.stu_y1.id}\')"', disc_after)
 
         # 3. HOD cannot overwrite Admin, HOD, or existing Teacher via /discover endpoint
         for protected in (self.admin, existing_hod, existing_teacher):
@@ -634,6 +638,63 @@ class HodTeacherYearScopingTestCase(unittest.TestCase):
             )
             self.assertEqual(forbidden.status_code, 403)
             self.assertFalse(User.get_by_id(self.stu_y2.id).is_teacher)
+
+    def test_06_hod_students_tab_approvals_demote_and_profile_cache(self):
+        hod_y2 = User({
+            "name": "HOD Year 2",
+            "email": "hod.sudeesh@yrtest.local",
+            "role": "hod",
+            "is_hod": True,
+            "is_teacher": True,
+            "assigned_year": "2",
+            "hod_college": "All",
+            "hod_department": "CSE",
+        }).save()
+
+        # Student with "Computer science" (alias for CSE) & Pending status in Year 2
+        stu_cs = User({
+            "name": "Kamna CS",
+            "email": "kamna.cs@yrtest.local",
+            "role": "student",
+            "college": "Bansal College Of Engineering",
+            "branch": "Computer science",
+            "year": "2nd Year",
+            "semester": 3,
+            "hod_approval_status": "pending",
+        }).save()
+
+        self._login_as(hod_y2)
+        # 1. Both ?tab=students and ?tab=approvals show Accept/Reject buttons for Kamna
+        for tab in ("students", "approvals"):
+            resp = self.client.get(f"/teacher/assessments?tab={tab}")
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"Kamna CS", resp.data)
+            self.assertIn(b"Accept", resp.data)
+            self.assertIn(b"Reject", resp.data)
+
+        # Approving from ?tab=students redirects back to ?tab=students and updates status
+        dec = self.client.post(f"/teacher/hod/students/{stu_cs.id}/decision", data={
+            "decision": "approve",
+            "next_tab": "students",
+        }, follow_redirects=False)
+        self.assertEqual(dec.status_code, 302)
+        self.assertIn("tab=students", dec.location)
+        self.assertEqual(User.get_by_id(stu_cs.id).hod_approval_status, "approved")
+
+        # 2. HOD promotes stu_y2 via /discover, then demotes via /discover/demote-teacher/<id>
+        p_resp = self.client.post(f"/discover/promote-teacher/{self.stu_y2.id}", headers={"X-Requested-With": "XMLHttpRequest"})
+        self.assertEqual(p_resp.status_code, 200)
+        self.assertTrue(User.get_by_id(self.stu_y2.id).is_teacher)
+
+        d_resp = self.client.post(f"/discover/demote-teacher/{self.stu_y2.id}", headers={"X-Requested-With": "XMLHttpRequest"})
+        self.assertEqual(d_resp.status_code, 200)
+        self.assertFalse(User.get_by_id(self.stu_y2.id).is_teacher)
+        self.assertEqual(User.get_by_id(self.stu_y2.id).role, "student")
+
+        # 3. Profile page loads cleanly with cached skills & O(1) auth map
+        self._login_as(self.stu_y1)
+        prof_resp = self.client.get("/profile")
+        self.assertEqual(prof_resp.status_code, 200)
 
 
 if __name__ == "__main__":
