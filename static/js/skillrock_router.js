@@ -19,13 +19,16 @@
     const FETCH_TIMEOUT_MS = 12000;
 
     function isDynamicNoCachePath(pathname) {
+        const p = pathname || '';
         return (
-            pathname.startsWith('/learning/courses/') ||
-            pathname.startsWith('/learning/my-learning') ||
-            pathname.startsWith('/learning/assignment') ||
-            pathname.startsWith('/learning/quiz') ||
-            pathname.startsWith('/learning/submit') ||
-            pathname.startsWith('/chat')
+            p.startsWith('/learning/courses/') ||
+            p.startsWith('/learning/my-learning') ||
+            p.startsWith('/learning/assignment') ||
+            p.startsWith('/learning/quiz') ||
+            p.startsWith('/learning/submit') ||
+            p.startsWith('/chat') ||
+            p.startsWith('/teacher') ||
+            p.startsWith('/test-series')
         );
     }
 
@@ -519,6 +522,12 @@
                     path.startsWith('/checkout') ||
                     path.startsWith('/ski') ||
                     path.startsWith('/teacher/exam') ||
+                    path.startsWith('/teacher/hod/students/export') ||
+                    path.startsWith('/test-series/attempts/') ||
+                    path.includes('/test-series/attempts/') ||
+                    path.includes('export-csv') ||
+                    path.includes('/export') ||
+                    path.includes('/import-template') ||
                     path.startsWith('/api/') ||
                     path.startsWith('/static/') ||
                     path.endsWith('/start') ||
@@ -568,6 +577,14 @@
         async navigate(targetUrl, options = { pushState: true }) {
             const urlObj = new URL(targetUrl, window.location.origin);
             const cleanUrl = urlObj.pathname + urlObj.search;
+            const prevUrl = window.location.href;
+            const nativeNavigate = (url) => {
+                if (typeof window.location.assign === 'function') {
+                    window.location.assign(url);
+                } else {
+                    window.location.href = url;
+                }
+            };
 
             // 1. Immediately update active UI state on sidebar, header, and mobile nav (<5ms)
             this.updateActiveNavState(targetUrl);
@@ -595,6 +612,7 @@
 
             // 5. If not cached, render target page skeleton immediately (<10ms)
             const liveContent = document.getElementById('livePageContent');
+            const prevLiveHtml = liveContent ? liveContent.innerHTML : null;
             if (liveContent) {
                 const skeletonHtml = Skeletons.getForUrl(targetUrl);
                 liveContent.innerHTML = skeletonHtml;
@@ -623,13 +641,40 @@
 
                 // If redirected (e.g. to login), follow naturally
                 if (resp.redirected && resp.url) {
-                    window.location.href = resp.url;
+                    ProgressBar.finish();
+                    nativeNavigate(resp.url);
                     return;
                 }
 
                 if (!resp.ok) {
                     // Fallback to standard browser navigation on 4xx/5xx
-                    window.location.href = targetUrl;
+                    ProgressBar.finish();
+                    nativeNavigate(targetUrl);
+                    return;
+                }
+
+                const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+                const contentDisposition = (resp.headers.get('content-disposition') || '').toLowerCase();
+                const isHtml = contentType.includes('text/html');
+                const isAttachment = contentDisposition.trim().startsWith('attachment');
+
+                if (!isHtml || isAttachment) {
+                    ProgressBar.finish();
+                    if (currentAbortController === fetchController) {
+                        currentAbortController = null;
+                    }
+                    if (options.pushState && prevUrl && prevUrl !== window.location.href && typeof history.replaceState === 'function') {
+                        history.replaceState({ url: prevUrl, title: document.title }, '', prevUrl);
+                        this.updateActiveNavState(prevUrl);
+                    }
+                    if (isAttachment && liveContent && prevLiveHtml !== null) {
+                        liveContent.innerHTML = prevLiveHtml;
+                        await this.executePageScripts([liveContent]);
+                        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                            try { window.lucide.createIcons(); } catch (e) {}
+                        }
+                    }
+                    nativeNavigate(targetUrl);
                     return;
                 }
 
@@ -653,7 +698,7 @@
                 }
                 console.warn('[SkillRockRouter] Client navigation error, falling back to full reload:', err);
                 ProgressBar.finish();
-                window.location.href = targetUrl;
+                nativeNavigate(targetUrl);
             }
         },
 
@@ -872,6 +917,11 @@
                     priority: 'low'
                 });
                 if (resp.ok && !resp.redirected) {
+                    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+                    const cd = (resp.headers.get('content-disposition') || '').toLowerCase();
+                    if (!ct.includes('text/html') || cd.trim().startsWith('attachment')) {
+                        return;
+                    }
                     const html = await resp.text();
                     const doc = new DOMParser().parseFromString(html, 'text/html');
                     const title = doc.querySelector('title') ? doc.querySelector('title').innerText : document.title;
@@ -886,10 +936,17 @@
 
         async backgroundRevalidate(cleanUrl, targetUrl) {
             try {
+                const targetPath = new URL(targetUrl, window.location.origin).pathname;
+                if (isDynamicNoCachePath(targetPath)) return;
                 const resp = await fetch(targetUrl, {
                     headers: { 'X-Requested-With': 'SkillRock-SPA', 'Accept': 'text/html' }
                 });
                 if (resp.ok && !resp.redirected) {
+                    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+                    const cd = (resp.headers.get('content-disposition') || '').toLowerCase();
+                    if (!ct.includes('text/html') || cd.trim().startsWith('attachment')) {
+                        return;
+                    }
                     const html = await resp.text();
                     const doc = new DOMParser().parseFromString(html, 'text/html');
                     const title = doc.querySelector('title') ? doc.querySelector('title').innerText : document.title;
@@ -907,6 +964,7 @@
         },
 
         cacheCurrentPage() {
+            if (isDynamicNoCachePath(window.location.pathname)) return;
             const currentUrl = window.location.pathname + window.location.search;
             const liveContent = document.getElementById('livePageContent');
             if (liveContent) {
@@ -942,6 +1000,10 @@
                     pageCache.delete(key);
                 }
             }
+        },
+
+        isDynamicNoCachePath(pathname) {
+            return isDynamicNoCachePath(pathname);
         },
 
         clearCache() {

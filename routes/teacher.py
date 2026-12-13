@@ -9,6 +9,7 @@ import json
 import csv
 import io
 import random
+import re
 import subprocess
 import sys
 import urllib.parse
@@ -207,17 +208,36 @@ def assessments_dashboard():
     pending_evaluations = sum(1 for a in all_attempts if a.needs_manual_review and a.status == CollegeAssessmentAttempt.STATUS_SUBMITTED)
 
     active_tab = request.args.get("tab", "overview").strip().lower()
+    filter_year = (request.args.get("year") or "").strip()
+    filter_branch = (request.args.get("branch") or "").strip()
+    filter_status = (request.args.get("status") or "").strip().lower()
+    if filter_status == "accepted":
+        filter_status = "approved"
+    elif filter_status in ("declined", "rejected"):
+        filter_status = "rejected"
+    filter_q = (request.args.get("q") or "").strip()
 
     # Year-scoped student roster for workspace
-    workspace_students = _get_scoped_workspace_students(db, current_user)
+    all_workspace_students = _get_scoped_workspace_students(db, current_user)
+    workspace_students = _filter_hod_students(
+        all_workspace_students, filter_year, filter_branch, filter_status, filter_q
+    )
 
     # HOD / Admin Student Approval Queue & HOD Teacher Management list
+    all_hod_students = []
     hod_students = []
     pending_hod_students = 0
+    reviewable_student_ids = set()
     hod_teachers = []
     if is_hod or is_adm:
-        hod_students = _get_hod_matched_students(db, current_user)
-        pending_hod_students = sum(1 for u in hod_students if getattr(u, "hod_approval_status", "") == "pending")
+        all_hod_students = _get_hod_matched_students(db, current_user)
+        pending_hod_students = sum(1 for u in all_hod_students if getattr(u, "hod_approval_status", "") == "pending")
+        hod_students = _filter_hod_students(
+            all_hod_students, filter_year, filter_branch, filter_status, filter_q
+        )
+        reviewable_student_ids = {
+            str(s.id) for s in all_workspace_students if _hod_can_review_student(current_user, s)
+        }
         raw_teacher_docs = list(db.users.find({
             "$or": [{"role": "teacher"}, {"is_teacher": True}],
             "role": {"$nin": ["admin", "hod"]},
@@ -229,6 +249,13 @@ def assessments_dashboard():
             hod_teachers = [t for t in raw_teachers if _user_year_scope(t) == year_scope]
         else:
             hod_teachers = raw_teachers
+
+    branch_seen = {}
+    for stu in (all_workspace_students + all_hod_students):
+        b_raw = str(getattr(stu, "branch", "") or "").strip()
+        if b_raw and b_raw.lower() not in branch_seen:
+            branch_seen[b_raw.lower()] = b_raw
+    available_branches = sorted(branch_seen.values(), key=lambda x: x.lower())
 
     return render_template(
         "teacher/dashboard.html",
@@ -246,35 +273,161 @@ def assessments_dashboard():
         hod_students=hod_students,
         pending_hod_students=pending_hod_students,
         workspace_students=workspace_students,
+        workspace_students_total=len(all_workspace_students),
+        reviewable_student_ids=reviewable_student_ids,
         hod_teachers=hod_teachers,
         year_scope=year_scope,
         assigned_year=year_scope,
         assigned_year_label="All Years" if year_scope == "all" else f"Year {year_scope}",
-        active_tab=active_tab
+        active_tab=active_tab,
+        filter_year=filter_year,
+        filter_branch=filter_branch,
+        filter_status=filter_status,
+        filter_q=filter_q,
+        available_branches=available_branches,
     )
 
 
 def _canon_branch(val):
     s = str(val or "").strip().lower()
-    if s in ("cse", "cs", "computer science", "computer science & engineering", "computer science and engineering", "btech(computer science)"):
+    if not s:
+        return ""
+    s = s.replace("&", " and ")
+    s = re.sub(r"[.,/\\\-()_]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    m = re.match(r"^(?:b\s*tech|btech|b\s*e|be)\s+(?:in\s+)?(.+)$", s)
+    if m:
+        s = m.group(1).strip()
+
+    if s in (
+        "cse", "cs", "c s e", "computer science",
+        "computer science and engineering", "computer science engineering",
+        "computer science and engg", "computer science engg",
+        "cs and e", "cs and engineering", "computer engineering",
+    ):
         return "cse"
-    if s in ("it", "information technology"):
+    if s in ("it", "i t", "information technology", "information tech"):
         return "it"
-    if s in ("ece", "electronics", "electronics & communication", "electronics and communication"):
+    if s in (
+        "ece", "e c e", "electronics",
+        "electronics and communication", "electronics and communication engineering",
+        "electronics and comm", "electronics communication",
+    ):
         return "ece"
-    if s in ("ai", "ai & ml", "aiml", "artificial intelligence"):
+    if s in (
+        "ee", "e e", "eee", "e e e", "electrical",
+        "electrical engineering", "electrical and electronics",
+        "electrical and electronics engineering",
+    ):
+        return "ee"
+    if s in (
+        "ai", "ai and ml", "ai ml", "aiml",
+        "artificial intelligence", "artificial intelligence and machine learning",
+        "artificial intelligence and ml",
+    ):
         return "ai"
-    if s in ("ds", "data science"):
+    if s in ("ds", "data science", "data sciences"):
         return "ds"
-    if s in ("me", "mechanical", "mechanical engineering"):
+    if s in ("me", "mech", "mechanical", "mechanical engineering"):
         return "me"
     if s in ("ce", "civil", "civil engineering"):
         return "ce"
+    if s in ("all", "all branches", "all branch", "all departments", "all department"):
+        return "all"
+    return s
+
+
+def _hod_status_label(status):
+    s = str(status or "").strip().lower()
+    if s == "approved":
+        return "Accepted"
+    if s == "rejected":
+        return "Rejected"
+    if s == "pending":
+        return "Pending"
+    return "Not Submitted"
+
+
+def _filter_hod_students(students, filter_year="", filter_branch="", filter_status="", filter_q=""):
+    fy_raw = str(filter_year or "").strip()
+    fy_low = fy_raw.lower()
+    use_year = bool(fy_low and fy_low not in ("all", "all years", "all_years"))
+    fy_norm = normalize_assigned_year(fy_raw, default="") if use_year else ""
+
+    fb_raw = str(filter_branch or "").strip()
+    fb_canon = _canon_branch(fb_raw)
+    use_branch = bool(fb_canon and fb_canon != "all")
+
+    fs_low = str(filter_status or "").strip().lower()
+    if fs_low == "accepted":
+        fs_low = "approved"
+    elif fs_low in ("declined", "rejected"):
+        fs_low = "rejected"
+    use_status = bool(fs_low and fs_low not in ("all", "all statuses"))
+
+    fq_low = str(filter_q or "").strip().lower()
+
+    filtered = []
+    for stu in students:
+        if use_year:
+            if fy_norm in ("1", "2", "3", "4"):
+                stu_yr_num = getattr(stu, "academic_year_num", None)
+                stu_yr_str = (
+                    str(stu_yr_num)
+                    if stu_yr_num is not None
+                    else normalize_assigned_year(getattr(stu, "year", ""), default="")
+                )
+                if stu_yr_str != fy_norm:
+                    continue
+            else:
+                if fy_low not in str(getattr(stu, "year", "") or "").lower():
+                    continue
+
+        if use_branch:
+            if _canon_branch(getattr(stu, "branch", "") or "") != fb_canon:
+                continue
+
+        if use_status:
+            stu_status = str(getattr(stu, "hod_approval_status", "") or "").strip().lower()
+            if fs_low == "not_submitted":
+                if stu_status in ("pending", "approved", "rejected"):
+                    continue
+            elif stu_status != fs_low:
+                continue
+
+        if fq_low:
+            haystack = " ".join([
+                str(getattr(stu, "name", "") or ""),
+                str(getattr(stu, "email", "") or ""),
+                str(getattr(stu, "college", "") or ""),
+                str(getattr(stu, "branch", "") or ""),
+                str(getattr(stu, "year", "") or ""),
+            ]).lower()
+            if fq_low not in haystack:
+                continue
+
+        filtered.append(stu)
+    return filtered
+
+
+def _safe_excel_cell(val):
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@"):
+        return "'" + s
     return s
 
 
 def _hod_can_review_student(hod_user, student):
     """Checks whether an Admin or HOD owns/matches a student's Year, College & Branch."""
+    if not hod_user or not student:
+        return False
+    if (
+        getattr(student, "is_admin", False)
+        or getattr(student, "is_teacher", False)
+        or getattr(student, "is_hod", False)
+        or getattr(student, "role", "student") in ("admin", "teacher", "hod")
+    ):
+        return False
     if getattr(hod_user, "is_admin", False):
         return True
     if not getattr(hod_user, "is_hod", False):
@@ -282,13 +435,16 @@ def _hod_can_review_student(hod_user, student):
     year_scope = _user_year_scope(hod_user)
     if year_scope != "all":
         stu_year = getattr(student, "academic_year_num", None)
+        if stu_year is None:
+            norm_stu_yr = normalize_assigned_year(getattr(student, "year", ""), default="")
+            stu_year = norm_stu_yr if norm_stu_yr in ("1", "2", "3", "4") else None
         if stu_year is None or str(stu_year) != year_scope:
             return False
     if str(getattr(student, "assigned_hod_id", "") or "") == str(hod_user.id):
         return True
-    hc = (getattr(hod_user, "hod_college", "") or "all").strip().lower()
+    hc = re.sub(r"\s+", " ", str(getattr(hod_user, "hod_college", "") or "all")).strip().lower()
     hb = _canon_branch(getattr(hod_user, "hod_department", "") or "all")
-    sc = (getattr(student, "college", "") or "").strip().lower()
+    sc = re.sub(r"\s+", " ", str(getattr(student, "college", "") or "")).strip().lower()
     sb = _canon_branch(getattr(student, "branch", "") or "")
     c_match = hc in ("", "all", "all colleges") or (sc and sc == hc)
     b_match = hb in ("", "all", "all branches", "general") or (sb and sb == hb)
@@ -297,7 +453,14 @@ def _hod_can_review_student(hod_user, student):
 
 def _get_hod_matched_students(db, hod_user):
     """Fetches all submitted students matched to this HOD (by College+Branch or assigned_hod_id)."""
-    stu_docs = list(db.users.find({"hod_approval_status": {"$in": ["pending", "approved", "rejected"]}}).sort("updated_at", -1))
+    stu_docs = list(db.users.find({
+        "hod_approval_status": {"$in": ["pending", "approved", "rejected"]},
+        "role": {"$nin": ["admin", "teacher", "hod"]},
+        "is_admin": {"$ne": True},
+        "is_teacher": {"$ne": True},
+        "is_hod": {"$ne": True},
+        "email": {"$ne": "palt51419@gmail.com"},
+    }).sort("updated_at", -1))
     matched = [u for u in (User(d) for d in stu_docs) if _hod_can_review_student(hod_user, u)]
     order_map = {"pending": 0, "rejected": 1, "approved": 2}
     return sorted(matched, key=lambda u: order_map.get(getattr(u, "hod_approval_status", "pending"), 3))
@@ -310,19 +473,32 @@ def export_hod_students_excel():
     if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
         abort(403)
     import openpyxl
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
 
     db = get_db()
     students = _get_hod_matched_students(db, current_user)
-    filter_year = (request.args.get("year") or "").strip().lower()
-    filter_branch = (request.args.get("branch") or "").strip().lower()
+    filter_year = (request.args.get("year") or "").strip()
+    filter_branch = (request.args.get("branch") or "").strip()
+    filter_status = (request.args.get("status") or "").strip()
+    filter_q = (request.args.get("q") or "").strip()
+    filtered_students = _filter_hod_students(
+        students, filter_year, filter_branch, filter_status, filter_q
+    )
 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "HOD Student Sheet"
-    ws.append(["Name", "Email", "College", "Academic Year", "Semester", "Branch", "Verification Status", "Cheating / Integrity Record", "Reviewed At"])
+    headers = [
+        "Name", "Email", "College", "Academic Year", "Semester",
+        "Branch", "Verification Status", "Cheating / Integrity Record", "Reviewed At",
+    ]
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        ws.cell(row=1, column=col_idx).font = Font(bold=True)
 
     # Batch-fetch any cancelled (cheated) attempts for matched students
-    stu_ids = [str(s.id) for s in students if getattr(s, "id", None)]
+    stu_ids = [str(s.id) for s in filtered_students if getattr(s, "id", None)]
     cheated_by_uid = {}
     if stu_ids:
         cheated_docs = list(db.college_assessment_attempts.find({
@@ -334,24 +510,31 @@ def export_hod_students_excel():
             title_s = cd.get("assessment_title") or "Assessment"
             cheated_by_uid.setdefault(uid_s, []).append(f"Cheated in '{title_s}' (Marks: 0)")
 
-    for stu in students:
-        if filter_year and filter_year not in str(stu.year or "").lower():
-            continue
-        if filter_branch and filter_branch != str(stu.branch or "").strip().lower():
-            continue
-        reviewed_str = stu.hod_reviewed_at.strftime("%Y-%m-%d %H:%M") if getattr(stu, "hod_reviewed_at", None) else ""
+    for stu in filtered_students:
+        rev_at = getattr(stu, "hod_reviewed_at", None)
+        if isinstance(rev_at, datetime):
+            reviewed_str = rev_at.strftime("%Y-%m-%d %H:%M")
+        elif rev_at:
+            reviewed_str = str(rev_at)[:16]
+        else:
+            reviewed_str = ""
         cheating_note = "; ".join(cheated_by_uid.get(str(stu.id), [])) or "Clean"
+        status_label = _hod_status_label(getattr(stu, "hod_approval_status", "pending"))
         ws.append([
-            stu.name or "",
-            stu.email or "",
-            stu.college or "",
-            stu.year or "",
-            f"Sem {stu.semester}" if stu.semester else "",
-            stu.branch or "",
-            (stu.hod_approval_status or "pending").title(),
-            cheating_note,
-            reviewed_str,
+            _safe_excel_cell(stu.name or ""),
+            _safe_excel_cell(stu.email or ""),
+            _safe_excel_cell(stu.college or ""),
+            _safe_excel_cell(stu.year or ""),
+            _safe_excel_cell(f"Sem {stu.semester}" if stu.semester else ""),
+            _safe_excel_cell(stu.branch or ""),
+            _safe_excel_cell(status_label),
+            _safe_excel_cell(cheating_note),
+            _safe_excel_cell(reviewed_str),
         ])
+
+    for col_idx, col_cells in enumerate(ws.columns, start=1):
+        max_len = max((len(str(cell.value or "")) for cell in col_cells), default=12)
+        ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 4, 14), 48)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -359,7 +542,12 @@ def export_hod_students_excel():
     return Response(
         buf.getvalue(),
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": "attachment; filename=skillrock_hod_students.xlsx"},
+        headers={
+            "Content-Disposition": "attachment; filename=skillrock_hod_students.xlsx",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
     )
 
 
@@ -367,39 +555,95 @@ def export_hod_students_excel():
 @login_required
 def hod_student_decision(user_id):
     """Allows an HOD (or Admin) to accept or reject a student's academic verification."""
+    wants_json = (
+        request.is_json
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in (request.headers.get("Accept") or "").lower()
+    )
     if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
-        flash("Access Denied: HOD or Administrator privileges required.", "danger")
+        msg = "Access Denied: HOD or Administrator privileges required."
+        if wants_json:
+            return jsonify({"success": False, "error": msg, "message": msg}), 403
+        flash(msg, "danger")
         abort(403)
 
-    next_tab = request.form.get("next_tab", "approvals").strip().lower()
+    payload = (request.get_json(silent=True) or {}) if request.is_json else request.form
+    next_tab = str(payload.get("next_tab", "approvals") or "approvals").strip().lower()
     if next_tab not in ("approvals", "students"):
         next_tab = "approvals"
 
-    student = User.get_by_id(user_id)
+    uid_clean = str(user_id or "").strip()
+    User._user_cache.pop(uid_clean, None)
+    student = User.get_by_id(uid_clean)
     if not student:
-        flash("Student record not found.", "warning")
+        msg = "Student record not found."
+        if wants_json:
+            return jsonify({"success": False, "error": msg, "message": msg}), 404
+        flash(msg, "warning")
         return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 
     if not _hod_can_review_student(current_user, student):
-        flash("You can only review students in your assigned Year, College & Branch.", "danger")
+        msg = "You can only review students in your assigned Year, College & Branch."
+        if wants_json:
+            return jsonify({"success": False, "error": msg, "message": msg}), 403
+        flash(msg, "danger")
         return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 
-    decision = request.form.get("decision", "").strip().lower()
-    reason = request.form.get("reason", "").strip()
-    if decision == "approve":
+    decision = str(payload.get("decision", "") or "").strip().lower()
+    reason = str(payload.get("reason", "") or "").strip()
+    if decision in ("approve", "accept", "accepted"):
         student.hod_approval_status = "approved"
         student.hod_rejection_reason = ""
         student.hod_reviewed_at = datetime.now(timezone.utc)
         student.save()
-        flash(f"✅ Approved {student.name} ({student.year}, Sem {student.semester}, {student.branch}) for college tests!", "success")
-    elif decision == "reject":
+        details = ", ".join(
+            p for p in [
+                getattr(student, "year", "") or "",
+                f"Sem {student.semester}" if getattr(student, "semester", None) else "",
+                getattr(student, "branch", "") or "",
+            ] if p
+        )
+        detail_part = f" ({details})" if details else ""
+        msg = f"Accepted {student.name or 'Student'}{detail_part} for college tests!"
+        if wants_json:
+            pending_count = sum(
+                1 for u in _get_hod_matched_students(get_db(), current_user)
+                if getattr(u, "hod_approval_status", "") == "pending"
+            )
+            return jsonify({
+                "success": True,
+                "user_id": str(student.id),
+                "status": "approved",
+                "status_label": "Accepted",
+                "message": msg,
+                "pending_count": pending_count,
+            }), 200
+        flash(f"✅ {msg}", "success")
+    elif decision in ("reject", "decline", "declined", "rejected"):
         student.hod_approval_status = "rejected"
         student.hod_rejection_reason = reason or "Academic details rejected by HOD."
         student.hod_reviewed_at = datetime.now(timezone.utc)
         student.save()
-        flash(f"❌ Declined {student.name}. They can still access regular SkillRock courses, but not college tests.", "info")
+        msg = f"Declined {student.name or 'Student'}. They can still access regular SkillRock courses, but not college tests."
+        if wants_json:
+            pending_count = sum(
+                1 for u in _get_hod_matched_students(get_db(), current_user)
+                if getattr(u, "hod_approval_status", "") == "pending"
+            )
+            return jsonify({
+                "success": True,
+                "user_id": str(student.id),
+                "status": "rejected",
+                "status_label": "Rejected",
+                "message": msg,
+                "pending_count": pending_count,
+            }), 200
+        flash(f"❌ {msg}", "info")
     else:
-        flash("Invalid decision action.", "warning")
+        msg = "Invalid decision action."
+        if wants_json:
+            return jsonify({"success": False, "error": msg, "message": msg}), 400
+        flash(msg, "warning")
 
     return redirect(url_for("teacher.assessments_dashboard", tab=next_tab))
 

@@ -156,9 +156,30 @@ def landing():
     selected_price = request.args.get("price", "all").strip().lower()
     active_tab = request.args.get("tab", "all").strip().lower()
 
+    # Ensure company placement test suites (Google, Amazon, TCS, CoCubes) are seeded once
+    from models.mongo import get_db as _get_ts_db
+    _ts_db = _get_ts_db()
+    if _ts_db[TestPack.collection_name].count_documents({"slug": "google-test-suit"}, limit=1) == 0:
+        from models.default_test_series import ensure_default_test_series
+        ensure_default_test_series(_ts_db)
+
     # Query all published tests and test packs
     all_tests = TestDefinition.find_all({"is_published": True, "is_archived": False})
     all_packs = TestPack.find_all({"status": {"$in": [TestPack.STATUS_PUBLISHED, TestPack.STATUS_COMING_SOON]}})
+
+    company_slugs = ("google-test-suit", "amazon-test-suit", "tcs-test-suit", "cocube-tests")
+    tests_by_id = {str(t.id): t for t in all_tests}
+    company_packs = []
+    regular_packs = []
+    company_rounds_map = {}
+    for p in all_packs:
+        if p.slug in company_slugs:
+            company_packs.append(p)
+            company_rounds_map[p.slug] = [tests_by_id[str(tid)] for tid in p.test_ids if str(tid) in tests_by_id]
+        else:
+            regular_packs.append(p)
+    company_packs.sort(key=lambda p: company_slugs.index(p.slug))
+    all_packs = regular_packs
 
     # Filter tests
     filtered_tests = []
@@ -349,6 +370,8 @@ def landing():
         "test_series/landing.html",
         tests=filtered_tests,
         packs=all_packs,
+        company_packs=company_packs,
+        company_rounds_map=company_rounds_map,
         categories=categories,
         selected_category=selected_category,
         selected_difficulty=selected_difficulty,

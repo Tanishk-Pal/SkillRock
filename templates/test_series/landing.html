@@ -539,6 +539,77 @@
         </form>
     </div>
 
+    <!-- 3A. Company Placement Test Suits (Google, Amazon, TCS, CoCube Tests — 100% Free) -->
+    {% if company_packs %}
+    <div id="company-suites-section" style="margin-bottom: 42px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+            <div>
+                <div style="display: inline-flex; align-items: center; gap: 6px; color: #10B981; font-weight: 800; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">
+                    <i data-lucide="building-2" style="width: 15px; height: 15px;"></i>
+                    <span>COMPANY-ORIENTED PLACEMENT &amp; INTERVIEW SUITS</span>
+                </div>
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-main); margin-bottom: 4px;">
+                    Google, Amazon, TCS &amp; CoCube Full Test Suits (Free)
+                </h2>
+                <p style="font-size: 0.92rem; color: var(--text-secondary); margin: 0;">
+                    Full multi-round placement &amp; interview suites (90–120+ questions each) with server timer, anti-cheat proctoring, and step-by-step solutions.
+                </p>
+            </div>
+            <span class="badge" style="background: rgba(16, 185, 129, 0.14); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.35); font-weight: 800; padding: 6px 14px; border-radius: 9999px; font-size: 0.8rem;">
+                100% Free &bull; Anti-Cheat Enabled
+            </span>
+        </div>
+
+        <div class="ts-placement-grid">
+            {% for cp in company_packs %}
+            {% set rounds = company_rounds_map.get(cp.slug, []) %}
+            {% set total_qs = rounds|sum(attribute='total_questions_count') %}
+            <div class="card test-card" style="padding: 22px; border-radius: 16px; display: flex; flex-direction: column; justify-content: space-between; border: 1.5px solid rgba(99, 102, 241, 0.35); background: linear-gradient(160deg, rgba(99,102,241,0.08), rgba(15,23,42,0.02));">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
+                        <span class="badge" style="background: rgba(99, 102, 241, 0.16); color: #818CF8; font-weight: 800; font-size: 0.75rem; padding: 4px 10px; border-radius: 9999px;">
+                            {{ rounds|length }} Rounds &bull; {{ total_qs }} Questions
+                        </span>
+                        <span class="badge" style="background: #10B981; color: #FFFFFF; font-weight: 800; font-size: 0.72rem; padding: 3px 9px; border-radius: 6px;">
+                            FREE (₹0)
+                        </span>
+                    </div>
+
+                    <h3 style="font-size: 1.24rem; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">
+                        {{ cp.title }}
+                    </h3>
+                    <p style="font-size: 0.86rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px;">
+                        {{ cp.short_description }}
+                    </p>
+
+                    <ul style="list-style: none; padding: 0; margin: 0 0 16px 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; color: var(--text-secondary);">
+                        {% for feat in cp.features[:4] %}
+                        <li style="display: flex; align-items: flex-start; gap: 7px;">
+                            <i data-lucide="check-circle-2" style="width: 14px; height: 14px; color: #10B981; flex-shrink: 0; margin-top: 2px;"></i>
+                            <span>{{ feat }}</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <a href="{{ url_for('test_series.pack_detail', pack_slug=cp.slug) }}" class="btn btn-primary" style="flex: 1; font-weight: 700; justify-content: center; display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="layers" style="width: 15px; height: 15px;"></i>
+                        <span>View All {{ rounds|length }} Rounds</span>
+                    </a>
+                    {% if rounds %}
+                    <a href="{{ url_for('test_series.test_detail', test_slug=rounds[0].slug) }}" class="btn btn-secondary" style="font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">
+                        <i data-lucide="play" style="width: 14px; height: 14px;"></i>
+                        <span>Round 1</span>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     <!-- 3. Prominent Free Tests Section -->
     <div id="free-tests-section" style="margin-bottom: 42px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">

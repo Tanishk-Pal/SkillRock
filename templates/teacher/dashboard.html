@@ -79,13 +79,11 @@
     <style>
         .teacher-tab-bar {
             display: flex;
+            flex-wrap: wrap;
             gap: 8px;
             border-bottom: 1.5px solid rgba(255,255,255,0.08);
             padding-bottom: 12px;
             margin-bottom: 24px;
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: none;
         }
         .teacher-tab-bar a {
             white-space: nowrap;
@@ -132,9 +130,7 @@
            style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; {% if active_tab == 'approvals' %}background: #10B981; color: #0F172A;{% else %}color: #94A3B8; background: rgba(255,255,255,0.04);{% endif %}">
             <i data-lucide="user-check" style="width: 16px; height: 16px;"></i>
             <span>Student Approvals (HOD)</span>
-            {% if pending_hod_students > 0 %}
-            <span style="background: #EF4444; color: #FFFFFF; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 9999px;">{{ pending_hod_students }}</span>
-            {% endif %}
+            <span id="hodTabPendingBadge" style="background: #EF4444; color: #FFFFFF; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 9999px; {% if pending_hod_students <= 0 %}display: none;{% endif %}">{{ pending_hod_students }}</span>
         </a>
         <a href="{{ url_for('teacher.assessments_dashboard', tab='teachers') }}"
            style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; {% if active_tab == 'teachers' %}background: #38BDF8; color: #0F172A;{% else %}color: #94A3B8; background: rgba(255,255,255,0.04);{% endif %}">
@@ -215,7 +211,7 @@
                                 <a href="{{ url_for('teacher.assessment_edit', aid=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(129, 140, 248, 0.35);" title="Edit Examination & Questions">
                                     <i data-lucide="edit-3" style="width: 13px; height: 13px; color: #818CF8;"></i> Edit
                                 </a>
-                                <a href="{{ url_for('teacher.assessment_export_csv', aid=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 4px;" title="Download Student Performance Excel/CSV Document">
+                                <a href="{{ url_for('teacher.assessment_export_csv', aid=t.id) }}" download data-no-instant class="btn btn-secondary btn-sm no-instant" style="padding: 4px 10px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 4px;" title="Download Student Performance Excel/CSV Document">
                                     <i data-lucide="file-spreadsheet" style="width: 13px; height: 13px; color: #10B981;"></i> Excel/CSV
                                 </a>
                                 <a href="{{ url_for('teacher.assessment_whatsapp_share', aid=t.id) }}" target="_blank" class="btn btn-sm" style="background: rgba(37, 211, 102, 0.15); color: #25D366; border: 1px solid rgba(37, 211, 102, 0.35); padding: 4px 10px; font-size: 0.76rem; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;" title="Share Performance on WhatsApp">
@@ -346,7 +342,7 @@
                 {% if tests %}
                 <!-- Quick Export dropdown if multiple tests -->
                 <div style="display: inline-flex; gap: 8px;">
-                    <a href="{{ url_for('teacher.assessment_export_csv', aid=tests[0].id) }}" class="btn btn-secondary btn-sm" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" title="Export Student Performance Document (Name, Semester, Enrollment, Subject, Marks)">
+                    <a href="{{ url_for('teacher.assessment_export_csv', aid=tests[0].id) }}" download data-no-instant class="btn btn-secondary btn-sm no-instant" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" title="Export Student Performance Document (Name, Semester, Enrollment, Subject, Marks)">
                         <i data-lucide="file-spreadsheet" style="width: 14px; height: 14px; color: #10B981;"></i>
                         <span>Download Excel/CSV</span>
                     </a>
@@ -434,6 +430,67 @@
     </div>
     {% endif %}
 
+    {% macro hod_filter_bar(tab_name, include_not_submitted=false) %}
+    <form method="GET" action="{{ url_for('teacher.assessments_dashboard') }}" data-hod-filter-form style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; padding: 14px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;">
+        <input type="hidden" name="tab" value="{{ tab_name }}">
+        <select name="year" aria-label="Filter by Year" class="form-select" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 7px 12px; font-size: 0.84rem; min-width: 140px;">
+            {% if year_scope == 'all' %}
+            <option value="" {% if not filter_year %}selected{% endif %}>All Years</option>
+            <option value="1" {% if (filter_year|default('')|string|lower) in ('1', '1st year', 'year 1', '1st', 'first', 'first year') %}selected{% endif %}>1st Year</option>
+            <option value="2" {% if (filter_year|default('')|string|lower) in ('2', '2nd year', 'year 2', '2nd', 'second', 'second year') %}selected{% endif %}>2nd Year</option>
+            <option value="3" {% if (filter_year|default('')|string|lower) in ('3', '3rd year', 'year 3', '3rd', 'third', 'third year') %}selected{% endif %}>3rd Year</option>
+            <option value="4" {% if (filter_year|default('')|string|lower) in ('4', '4th year', 'year 4', '4th', 'fourth', 'fourth year') %}selected{% endif %}>4th Year</option>
+            {% else %}
+            <option value="{{ year_scope }}" selected>Year {{ year_scope }}</option>
+            {% endif %}
+        </select>
+        {% set canonical_branches = ['CSE', 'IT', 'ECE', 'EE', 'AI', 'DS', 'ME', 'CE'] %}
+        {% set fb_val = (filter_branch|default('')|string) %}
+        {% set fb_low = fb_val|lower %}
+        {% set ns = namespace(matched=false) %}
+        <select name="branch" aria-label="Filter by Branch" class="form-select" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 7px 12px; font-size: 0.84rem; min-width: 150px;">
+            <option value="" {% if not fb_val %}selected{% endif %}>All Branches</option>
+            {% for cb in canonical_branches %}
+                {% if fb_low == cb|lower %}{% set ns.matched = true %}{% endif %}
+            <option value="{{ cb }}" {% if fb_low == cb|lower %}selected{% endif %}>{{ cb }}</option>
+            {% endfor %}
+            {% for ab in (available_branches|default([])) %}
+                {% if (ab|upper) not in canonical_branches %}
+                    {% if fb_low == ab|lower %}{% set ns.matched = true %}{% endif %}
+            <option value="{{ ab }}" {% if fb_low == (ab|lower) %}selected{% endif %}>{{ ab }}</option>
+                {% endif %}
+            {% endfor %}
+            {% if fb_val and not ns.matched %}
+            <option value="{{ fb_val }}" selected>{{ fb_val }}</option>
+            {% endif %}
+        </select>
+        <select name="status" aria-label="Filter by Status" class="form-select" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 7px 12px; font-size: 0.84rem; min-width: 145px;">
+            <option value="" {% if not filter_status %}selected{% endif %}>All Statuses</option>
+            <option value="pending" {% if filter_status == 'pending' %}selected{% endif %}>Pending</option>
+            <option value="approved" {% if filter_status in ('approved', 'accepted') %}selected{% endif %}>Accepted</option>
+            <option value="rejected" {% if filter_status in ('rejected', 'declined') %}selected{% endif %}>Rejected</option>
+            {% if include_not_submitted %}
+            <option value="not_submitted" {% if filter_status == 'not_submitted' %}selected{% endif %}>Not Submitted</option>
+            {% endif %}
+        </select>
+        <input type="search" name="q" value="{{ filter_q|default('') }}" placeholder="Search name, email, college..." aria-label="Search students" class="form-control" style="background: #0F172A; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 7px 12px; font-size: 0.84rem; flex: 1 1 200px; min-width: 180px;">
+        <button type="submit" class="btn btn-primary btn-sm" style="font-weight: 700; padding: 7px 14px; border-radius: 8px; cursor: pointer;">Filter</button>
+        <a href="{{ url_for('teacher.assessments_dashboard', tab=tab_name) }}" class="btn btn-secondary btn-sm" style="font-weight: 700; padding: 7px 12px; border-radius: 8px; text-decoration: none;">Reset</a>
+    </form>
+    {% endmacro %}
+
+    {% macro hod_excel_export_button() %}
+    <a href="{{ url_for('teacher.export_hod_students_excel', year=filter_year or None, branch=filter_branch or None, status=filter_status or None, q=filter_q or None) }}"
+       download="skillrock_hod_students.xlsx"
+       data-no-instant
+       data-hod-export-link
+       data-base-href="{{ url_for('teacher.export_hod_students_excel') }}"
+       class="btn btn-sm no-instant"
+       style="background: rgba(56, 189, 248, 0.16); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700; padding: 6px 12px; border-radius: 8px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+        ⬇ Download HOD Excel (.xlsx)
+    </a>
+    {% endmacro %}
+
     <!-- TAB 4: HOD STUDENT APPROVALS -->
     {% if active_tab == 'approvals' and (current_user.is_hod or current_user.is_admin) %}
     <div style="background: var(--bg-card, #1E293B); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 24px; margin-bottom: 30px;">
@@ -444,18 +501,18 @@
                     <span>HOD Student Verification Desk</span>
                 </div>
                 <div style="font-size: 0.82rem; color: #94A3B8; margin-top: 2px;">
-                    Students matching your College &amp; Branch appear here automatically. Approved students can attempt tests for their Year, Semester &amp; Branch.
+                    Students matching your College &amp; Branch appear here automatically. Accepted students can attempt tests for their Year, Semester &amp; Branch.
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span style="background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.78rem; font-weight: 700; padding: 4px 12px; border-radius: 999px;">
-                    {{ pending_hod_students }} Pending Review
+                    <span data-pending-count-value>{{ pending_hod_students }}</span> Pending Review
                 </span>
-                <a href="{{ url_for('teacher.export_hod_students_excel') }}" class="btn btn-sm" style="background: rgba(56, 189, 248, 0.16); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.35); font-weight: 700; padding: 6px 12px; border-radius: 8px; text-decoration: none;">
-                    ⬇ Download HOD Excel (.xlsx)
-                </a>
+                {{ hod_excel_export_button() }}
             </div>
         </div>
+
+        {{ hod_filter_bar('approvals', false) }}
 
         <div style="overflow-x: auto;">
             <table class="table" style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
@@ -471,7 +528,7 @@
                 </thead>
                 <tbody>
                     {% for stu in hod_students %}
-                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                    <tr data-student-row="{{ stu.id }}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                         <td style="padding: 12px;">
                             <div style="font-weight: 700; color: #FFFFFF;">{{ stu.name or 'Student' }}</div>
                             <div style="font-size: 0.76rem; color: #94A3B8; font-family: monospace;">{{ stu.email }}</div>
@@ -489,24 +546,26 @@
                         </td>
                         <td style="padding: 12px;">
                             {% if stu.hod_approval_status == 'approved' %}
-                            <span style="background: rgba(16,185,129,0.15); color: #34D399; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">✅ Approved</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="approved" style="background: rgba(16,185,129,0.15); color: #34D399; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">✅ Accepted</span>
                             {% elif stu.hod_approval_status == 'rejected' %}
-                            <span style="background: rgba(239,68,68,0.15); color: #F87171; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">❌ Rejected</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="rejected" style="background: rgba(239,68,68,0.15); color: #F87171; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">❌ Rejected</span>
                             {% else %}
-                            <span style="background: rgba(245,158,11,0.15); color: #FBBF24; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">⏳ Pending</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="pending" style="background: rgba(245,158,11,0.15); color: #FBBF24; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">⏳ Pending</span>
                             {% endif %}
                         </td>
                         <td style="padding: 12px; text-align: right;">
                             <div style="display: inline-flex; gap: 6px; align-items: center;">
-                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" data-hod-decision-form data-student-id="{{ stu.id }}" data-decision="approve" style="display: inline;">
                                     <input type="hidden" name="decision" value="approve">
-                                    <button type="submit" class="btn btn-sm" style="background: rgba(16,185,129,0.18); color: #34D399; border: 1px solid rgba(16,185,129,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px;">
+                                    <input type="hidden" name="next_tab" value="approvals">
+                                    <button type="submit" class="btn btn-sm" style="background: rgba(16,185,129,0.18); color: #34D399; border: 1px solid rgba(16,185,129,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px; cursor: pointer;">
                                         Accept
                                     </button>
                                 </form>
-                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" data-hod-decision-form data-student-id="{{ stu.id }}" data-decision="reject" style="display: inline;">
                                     <input type="hidden" name="decision" value="reject">
-                                    <button type="submit" class="btn btn-sm" style="background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px;">
+                                    <input type="hidden" name="next_tab" value="approvals">
+                                    <button type="submit" class="btn btn-sm" style="background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); font-weight: 700; padding: 5px 12px; border-radius: 8px; cursor: pointer;">
                                         Reject
                                     </button>
                                 </form>
@@ -515,8 +574,8 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="5" style="text-align: center; padding: 32px; color: #94A3B8;">
-                            No student verification requests assigned to you yet.
+                        <td colspan="6" style="text-align: center; padding: 32px; color: #94A3B8;">
+                            No student verification requests match the current filter.
                         </td>
                     </tr>
                     {% endfor %}
@@ -539,10 +598,17 @@
                     Showing students registered under your assigned Year scope.
                 </div>
             </div>
-            <span style="background: rgba(56, 189, 248, 0.14); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); font-size: 0.78rem; font-weight: 700; padding: 4px 12px; border-radius: 999px;">
-                {{ workspace_students|length }} Students
-            </span>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span style="background: rgba(56, 189, 248, 0.14); color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.3); font-size: 0.78rem; font-weight: 700; padding: 4px 12px; border-radius: 999px;">
+                    {{ workspace_students|length }} Students
+                </span>
+                {% if current_user.is_hod or current_user.is_admin %}
+                {{ hod_excel_export_button() }}
+                {% endif %}
+            </div>
         </div>
+
+        {{ hod_filter_bar('students', true) }}
 
         <div style="overflow-x: auto;">
             <table class="table" style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
@@ -560,7 +626,7 @@
                 </thead>
                 <tbody>
                     {% for stu in workspace_students %}
-                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                    <tr data-student-row="{{ stu.id }}" style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                         <td style="padding: 12px;">
                             <div style="font-weight: 700; color: #FFFFFF;">{{ stu.name or 'Student' }}</div>
                             <div style="font-size: 0.76rem; color: #94A3B8; font-family: monospace;">{{ stu.email }}</div>
@@ -570,26 +636,27 @@
                         <td style="padding: 12px; color: #A5B4FC;">{{ stu.branch or '—' }}</td>
                         <td style="padding: 12px;">
                             {% if stu.hod_approval_status == 'approved' %}
-                            <span style="background: rgba(16,185,129,0.15); color: #34D399; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">✅ Approved</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="approved" style="background: rgba(16,185,129,0.15); color: #34D399; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">✅ Accepted</span>
                             {% elif stu.hod_approval_status == 'rejected' %}
-                            <span style="background: rgba(239,68,68,0.15); color: #F87171; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">❌ Rejected</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="rejected" style="background: rgba(239,68,68,0.15); color: #F87171; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">❌ Rejected</span>
                             {% elif stu.hod_approval_status == 'pending' %}
-                            <span style="background: rgba(245,158,11,0.15); color: #FBBF24; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">⏳ Pending</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="pending" style="background: rgba(245,158,11,0.15); color: #FBBF24; font-size: 0.74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px;">⏳ Pending</span>
                             {% else %}
-                            <span style="color: #94A3B8; font-size: 0.78rem;">Not Submitted</span>
+                            <span data-hod-status-badge data-student-id="{{ stu.id }}" data-status="not_submitted" style="color: #94A3B8; font-size: 0.78rem;">Not Submitted</span>
                             {% endif %}
                         </td>
                         {% if current_user.is_hod or current_user.is_admin %}
                         <td style="padding: 12px; text-align: right;">
+                            {% if current_user.is_admin or (stu.id|string) in (reviewable_student_ids|default([])) %}
                             <div style="display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
-                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" data-hod-decision-form data-student-id="{{ stu.id }}" data-decision="approve" style="display: inline;">
                                     <input type="hidden" name="decision" value="approve">
                                     <input type="hidden" name="next_tab" value="students">
                                     <button type="submit" class="btn btn-sm" style="background: rgba(16,185,129,0.18); color: #34D399; border: 1px solid rgba(16,185,129,0.35); font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer;">
                                         Accept
                                     </button>
                                 </form>
-                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" style="display: inline;">
+                                <form method="POST" action="{{ url_for('teacher.hod_student_decision', user_id=stu.id) }}" data-hod-decision-form data-student-id="{{ stu.id }}" data-decision="reject" style="display: inline;">
                                     <input type="hidden" name="decision" value="reject">
                                     <input type="hidden" name="next_tab" value="students">
                                     <button type="submit" class="btn btn-sm" style="background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer;">
@@ -597,6 +664,9 @@
                                     </button>
                                 </form>
                             </div>
+                            {% else %}
+                            <span title="Outside your HOD College / Branch scope" style="background: rgba(148,163,184,0.12); color: #94A3B8; border: 1px solid rgba(148,163,184,0.25); font-size: 0.74rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; display: inline-block; white-space: nowrap;">Other Dept / College</span>
+                            {% endif %}
                         </td>
                         {% endif %}
                     </tr>
@@ -901,5 +971,192 @@
     function openDashSubjectModal() {
         document.getElementById('dashSubjectModal').style.display = 'flex';
     }
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+    'use strict';
+
+    function escapeToastText(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function syncHodExportLinks() {
+        const filterForm = document.querySelector('form[data-hod-filter-form]');
+        const exportLinks = document.querySelectorAll('[data-hod-export-link]');
+        if (!exportLinks.length) return;
+
+        const params = new URLSearchParams();
+        if (filterForm) {
+            ['year', 'branch', 'status', 'q'].forEach((field) => {
+                const input = filterForm.querySelector('[name="' + field + '"]');
+                if (input) {
+                    const val = (input.value || '').trim();
+                    if (val) params.set(field, val);
+                }
+            });
+        }
+        const qs = params.toString();
+        exportLinks.forEach((link) => {
+            const baseHref = link.getAttribute('data-base-href') || '/teacher/hod/students/export';
+            link.setAttribute('href', qs ? (baseHref + '?' + qs) : baseHref);
+        });
+    }
+
+    function applyStatusBadgeUpdate(studentId, status, statusLabel) {
+        const badges = document.querySelectorAll('[data-hod-status-badge][data-student-id="' + studentId + '"]');
+        badges.forEach((badge) => {
+            badge.setAttribute('data-status', status);
+            if (status === 'approved') {
+                badge.textContent = '✅ ' + (statusLabel || 'Accepted');
+                badge.style.background = 'rgba(16,185,129,0.15)';
+                badge.style.color = '#34D399';
+                badge.style.fontSize = '0.74rem';
+                badge.style.fontWeight = '800';
+                badge.style.padding = '3px 9px';
+                badge.style.borderRadius = '999px';
+            } else if (status === 'rejected') {
+                badge.textContent = '❌ ' + (statusLabel || 'Rejected');
+                badge.style.background = 'rgba(239,68,68,0.15)';
+                badge.style.color = '#F87171';
+                badge.style.fontSize = '0.74rem';
+                badge.style.fontWeight = '800';
+                badge.style.padding = '3px 9px';
+                badge.style.borderRadius = '999px';
+            } else {
+                badge.textContent = '⏳ Pending';
+                badge.style.background = 'rgba(245,158,11,0.15)';
+                badge.style.color = '#FBBF24';
+                badge.style.fontSize = '0.74rem';
+                badge.style.fontWeight = '800';
+                badge.style.padding = '3px 9px';
+                badge.style.borderRadius = '999px';
+            }
+        });
+    }
+
+    function updatePendingCounts(pendingCount) {
+        if (typeof pendingCount !== 'number' || Number.isNaN(pendingCount)) return;
+        const tabBadge = document.getElementById('hodTabPendingBadge');
+        if (tabBadge) {
+            tabBadge.textContent = String(pendingCount);
+            tabBadge.style.display = pendingCount > 0 ? '' : 'none';
+        }
+        document.querySelectorAll('[data-pending-count-value]').forEach((el) => {
+            el.textContent = String(pendingCount);
+        });
+    }
+
+    if (window.__skillrockHodDashboardBound) {
+        syncHodExportLinks();
+        return;
+    }
+    window.__skillrockHodDashboardBound = true;
+
+    document.addEventListener('input', function(e) {
+        if (e.target && e.target.closest && e.target.closest('form[data-hod-filter-form]')) {
+            syncHodExportLinks();
+        }
+    });
+    document.addEventListener('change', function(e) {
+        if (e.target && e.target.closest && e.target.closest('form[data-hod-filter-form]')) {
+            syncHodExportLinks();
+        }
+    });
+    window.addEventListener('skillrock:navigated', syncHodExportLinks);
+
+    // Capture-phase listener intercepts before static/js/main.js bubbling submit handler
+    document.addEventListener('submit', async function(e) {
+        const form = e.target && e.target.closest ? e.target.closest('form[data-hod-decision-form]') : null;
+        if (!form) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof window.hideActionLoader === 'function') {
+            try { window.hideActionLoader(); } catch (_) {}
+        }
+
+        const row = form.closest('tr');
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const rowButtons = row ? Array.from(row.querySelectorAll('form[data-hod-decision-form] button[type="submit"]')) : (submitBtn ? [submitBtn] : []);
+        const originalBtnLabels = new Map();
+        rowButtons.forEach((btn) => {
+            originalBtnLabels.set(btn, btn.textContent);
+            btn.disabled = true;
+            btn.style.opacity = '0.65';
+        });
+        if (submitBtn) {
+            submitBtn.textContent = 'Saving...';
+        }
+
+        try {
+            const resp = await fetch(form.action, {
+                method: 'POST',
+                body: new FormData(form),
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            });
+
+            if (resp.redirected && resp.url && resp.url.includes('/login')) {
+                window.location.href = resp.url;
+                return;
+            }
+
+            const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+            if (!ctype.includes('application/json')) {
+                window.location.reload();
+                return;
+            }
+
+            const data = await resp.json();
+            if (!resp.ok || !data || !data.success) {
+                const errMsg = (data && (data.message || data.error)) || 'Could not update student verification status.';
+                if (typeof window.showCampusToast === 'function') {
+                    window.showCampusToast(escapeToastText(errMsg), 'warning');
+                }
+                return;
+            }
+
+            const uid = data.user_id || form.getAttribute('data-student-id') || '';
+            applyStatusBadgeUpdate(uid, data.status, data.status_label);
+            updatePendingCounts(data.pending_count);
+
+            if (window.SkillRockRouter && typeof window.SkillRockRouter.invalidateCache === 'function') {
+                window.SkillRockRouter.invalidateCache('/teacher');
+            }
+            if (typeof window.showCampusToast === 'function') {
+                const okMsg = data.message || (data.status === 'approved' ? 'Student accepted!' : 'Student rejected.');
+                window.showCampusToast(escapeToastText(okMsg), data.status === 'approved' ? 'success' : 'info');
+            }
+        } catch (err) {
+            if (typeof window.showCampusToast === 'function') {
+                window.showCampusToast('Network error while saving decision. Please retry.', 'warning');
+            }
+        } finally {
+            rowButtons.forEach((btn) => {
+                btn.disabled = false;
+                btn.style.opacity = '';
+                if (originalBtnLabels.has(btn)) {
+                    btn.textContent = originalBtnLabels.get(btn);
+                }
+            });
+            if (typeof window.hideActionLoader === 'function') {
+                try { window.hideActionLoader(); } catch (_) {}
+            }
+        }
+    }, true);
+
+    syncHodExportLinks();
+})();
 </script>
 {% endblock %}

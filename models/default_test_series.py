@@ -1810,3 +1810,80 @@ def ensure_default_test_series(database=None):
                     "short_description": p_spec["short_description"]
                 }}
             )
+
+    ensure_company_test_suites(database)
+
+
+def ensure_company_test_suites(database=None):
+    """Idempotently seeds Google Test Suit, Amazon Test Suit, TCS Test Suit, and CoCube Tests."""
+    if database is None:
+        database = get_db()
+
+    from models.company_suites_google_amazon import get_google_amazon_suite_specs
+    from models.company_suites_tcs_cocubes import get_tcs_cocubes_suite_specs
+
+    all_suites = list(get_google_amazon_suite_specs()) + list(get_tcs_cocubes_suite_specs())
+    for suite in all_suites:
+        round_test_ids = []
+        for r_idx, rnd in enumerate(suite.get("rounds", []), start=1):
+            r_slug = rnd["slug"]
+            existing_t = database[TestDefinition.collection_name].find_one({"slug": r_slug})
+            q_specs = rnd.get("questions", [])
+
+            if existing_t and len(existing_t.get("question_ids", [])) >= len(q_specs):
+                round_test_ids.append(str(existing_t["_id"]))
+                continue
+
+            q_ids = []
+            if q_specs:
+                res = database[Question.collection_name].insert_many([dict(q) for q in q_specs])
+                q_ids = [str(oid) for oid in res.inserted_ids]
+
+            t_payload = {
+                "slug": r_slug,
+                "title": rnd["title"],
+                "description": rnd.get("description", ""),
+                "category": rnd.get("category", "Company-Style Placement Preparation"),
+                "difficulty": rnd.get("difficulty", "Intermediate"),
+                "duration_minutes": int(rnd.get("duration_minutes", 30)),
+                "total_questions_count": len(q_ids),
+                "passing_percentage": float(rnd.get("passing_percentage", 50.0)),
+                "is_free": True,
+                "is_published": True,
+                "is_archived": False,
+                "question_ids": q_ids,
+                "video_resources": rnd.get("video_resources", []),
+                "display_order": int(rnd.get("display_order", r_idx + 10)),
+            }
+            if existing_t:
+                database[TestDefinition.collection_name].update_one(
+                    {"_id": existing_t["_id"]},
+                    {"$set": t_payload},
+                )
+                round_test_ids.append(str(existing_t["_id"]))
+            else:
+                t_obj = TestDefinition(t_payload).save()
+                round_test_ids.append(str(t_obj.id))
+
+        pack_spec = suite.get("pack", suite)
+        pack_payload = {
+            "slug": pack_spec["slug"],
+            "title": pack_spec["title"],
+            "short_description": pack_spec.get("short_description", ""),
+            "description": pack_spec.get("description", ""),
+            "price_inr": 0,
+            "is_free": True,
+            "badge_text": pack_spec.get("badge_text", "FREE"),
+            "test_ids": round_test_ids,
+            "features": pack_spec.get("features", []),
+            "status": TestPack.STATUS_PUBLISHED,
+            "display_order": int(pack_spec.get("display_order", 10)),
+        }
+        existing_p = database[TestPack.collection_name].find_one({"slug": pack_spec["slug"]})
+        if existing_p:
+            database[TestPack.collection_name].update_one(
+                {"_id": existing_p["_id"]},
+                {"$set": pack_payload},
+            )
+        else:
+            TestPack(pack_payload).save()
