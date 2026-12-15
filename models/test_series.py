@@ -190,7 +190,7 @@ class TestDefinition:
             return []
         database = get_db()
         obj_ids = [_to_obj_id(qid) for qid in self.question_ids if _to_obj_id(qid)]
-        cursor = database[Question.collection_name].find({"_id": {"$in": obj_ids}, "is_published": True})
+        cursor = database[Question.collection_name].find({"_id": {"$in": obj_ids}, "is_published": {"$ne": False}})
         doc_map = {str(doc["_id"]): Question(doc) for doc in cursor}
         # Maintain order of question_ids
         ordered = []

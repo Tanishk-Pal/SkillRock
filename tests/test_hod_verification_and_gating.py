@@ -295,6 +295,53 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         rows = list(wb.active.iter_rows(values_only=True))
         self.assertTrue(any("Cheated in '1st Year C Unit Test' (Marks: 0)" in str(cell) for r in rows for cell in r))
 
+    def test_cse_alias_visibility_and_google_suite_questions_load(self):
+        # 1. Approved 1st Year Sem 1 CSE student must see assessment with department="Computer Science & Engineering"
+        now = datetime.now(timezone.utc)
+        cse_full_test = CollegeAssessment({
+            "title": "CSE Full Name Dept Test",
+            "slug": "cse-full-dept-test",
+            "subject_id": str(self.subj1.id),
+            "subject_name": "Basic Electrical & Electronics",
+            "subject_code": "EE101",
+            "academic_year": "1",
+            "semester": 1,
+            "department": "Computer Science & Engineering",
+            "teacher_id": str(self.admin.id),
+            "teacher_name": "Prof",
+            "duration_minutes": 30,
+            "total_marks": 10.0,
+            "passing_marks": 4.0,
+            "start_datetime": now - timedelta(minutes=10),
+            "end_datetime": now + timedelta(hours=2),
+            "questions_data": [{"id": "q_1", "question_type": "mcq", "question_text": "Ohm law?", "marks": 1.0, "options": [{"id": "opt_1", "text": "V=IR"}, {"id": "opt_2", "text": "P=VI"}], "correct_answers": ["opt_1"]}],
+            "status": CollegeAssessment.STATUS_PUBLISHED,
+        }).save()
+
+        stu = User.get_by_id(self.student.id)
+        stu.college = "Bansal College Of Engineering"
+        stu.year = "1st Year"
+        stu.semester = 1
+        stu.branch = "CSE"
+        stu.hod_approval_status = "approved"
+        stu.save()
+
+        self._login_session(stu)
+        ts_resp = self.client.get("/test-series")
+        self.assertEqual(ts_resp.status_code, 200)
+        self.assertIn(b"CSE Full Name Dept Test", ts_resp.data)
+
+        # 2. Google/Amazon/TCS test suites must load > 0 questions (never Question 1 of 0)
+        from models.default_test_series import ensure_company_test_suites
+        from models.test_series import TestDefinition
+        ensure_company_test_suites(self.db)
+        g_r1 = TestDefinition.get_by_slug("google-round-1-gha-analytical")
+        if not g_r1:
+            g_tests = [t for t in TestDefinition.find_all({"is_published": True}) if "google" in t.slug.lower()]
+            self.assertTrue(g_tests)
+            g_r1 = g_tests[0]
+        self.assertGreater(len(g_r1.questions), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

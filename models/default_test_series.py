@@ -4,6 +4,7 @@ Seeds initial 4 Test Packs and 3 complete 30-question free tests with verified
 mathematical formulas, algorithmic logic, output predictions, and detailed solutions.
 """
 
+from models.mongo import _to_obj_id, get_db
 from models.test_series import Question, TestDefinition, TestPack
 
 def get_aptitude_questions():
@@ -1831,12 +1832,26 @@ def ensure_company_test_suites(database=None):
             q_specs = rnd.get("questions", [])
 
             if existing_t and len(existing_t.get("question_ids", [])) >= len(q_specs):
+                # Ensure all attached questions are marked published so TestDefinition.questions loads them
+                existing_oids = [_to_obj_id(qid) for qid in existing_t.get("question_ids", []) if _to_obj_id(qid)]
+                if existing_oids:
+                    database[Question.collection_name].update_many(
+                        {"_id": {"$in": existing_oids}, "is_published": {"$ne": True}},
+                        {"$set": {"is_published": True, "status": "approved", "is_archived": False}},
+                    )
                 round_test_ids.append(str(existing_t["_id"]))
                 continue
 
             q_ids = []
             if q_specs:
-                res = database[Question.collection_name].insert_many([dict(q) for q in q_specs])
+                prepared_qs = []
+                for q in q_specs:
+                    qd = dict(q)
+                    qd["is_published"] = True
+                    qd.setdefault("status", "approved")
+                    qd.setdefault("is_archived", False)
+                    prepared_qs.append(qd)
+                res = database[Question.collection_name].insert_many(prepared_qs)
                 q_ids = [str(oid) for oid in res.inserted_ids]
 
             t_payload = {

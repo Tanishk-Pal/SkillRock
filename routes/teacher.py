@@ -102,6 +102,43 @@ def _get_scoped_workspace_students(db, user):
     return students
 
 
+_BRANCH_CANONICAL = {
+    "cse": "cse",
+    "cs": "cse",
+    "computer science": "cse",
+    "computer science & engineering": "cse",
+    "computer science and engineering": "cse",
+    "it": "it",
+    "information technology": "it",
+    "ece": "ece",
+    "electronics & communication": "ece",
+    "electronics & communication engineering": "ece",
+    "electronics and communication engineering": "ece",
+    "ee": "ee",
+    "electrical": "ee",
+    "electrical engineering": "ee",
+    "electrical & electronics": "ee",
+    "me": "me",
+    "mechanical": "me",
+    "mechanical engineering": "me",
+    "ce": "ce",
+    "civil": "ce",
+    "civil engineering": "ce",
+    "ai & ml": "aiml",
+    "ai&ml": "aiml",
+    "aiml": "aiml",
+    "artificial intelligence & machine learning": "aiml",
+    "artificial intelligence and machine learning": "aiml",
+    "ds": "ds",
+    "data science": "ds",
+}
+
+
+def _normalize_branch(val):
+    s = " ".join(str(val or "").strip().lower().split())
+    return _BRANCH_CANONICAL.get(s, s)
+
+
 def student_matches_assessment(user, assessment):
     """
     Returns (allowed: bool, reason: str) checking HOD approval + Year/Semester/Branch match.
@@ -142,11 +179,11 @@ def student_matches_assessment(user, assessment):
     if u_sem and a_sem and int(a_sem) > 0 and int(a_sem) != int(u_sem):
         return False, f"This test is for Semester {a_sem} students. You are registered in Semester {u_sem}."
 
-    # Branch matching (skip if assessment department is All / General)
+    # Branch matching (skip if assessment department is All / General; normalize CSE <-> Computer Science & Engineering)
     u_branch = str(getattr(user, "branch", "") or "").strip().lower()
     a_dept = str(getattr(assessment, "department", "") or "").strip().lower()
     if u_branch and a_dept and a_dept not in ("all", "general", "all branches", "b.tech"):
-        if a_dept != u_branch:
+        if _normalize_branch(a_dept) != _normalize_branch(u_branch):
             return False, f"This test is restricted to {assessment.department} branch students."
 
     return True, ""
