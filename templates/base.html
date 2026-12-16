@@ -216,8 +216,13 @@
                 var userTheme = "{{ current_user.theme if current_user.is_authenticated else '' }}";
 
                 var savedTheme = localStorage.getItem("skillrock_theme");
+                var themeChosen = localStorage.getItem("skillrock_theme_chosen");
 
-                var theme = userTheme || savedTheme || "dark";
+                var theme = savedTheme || userTheme;
+                if (!themeChosen && !savedTheme) {
+                    theme = Math.random() < 0.5 ? "light" : "dark";
+                    localStorage.setItem("skillrock_theme", theme);
+                }
 
                 if (theme !== "dark" && theme !== "light") theme = "dark";
 
@@ -1582,6 +1587,7 @@
                 try {
 
                     localStorage.setItem("skillrock_theme", theme);
+                    localStorage.setItem("skillrock_theme_chosen", "1");
 
                 } catch(e) {}
 
@@ -1693,7 +1699,12 @@
 
 
 
-            if (openBtn) openBtn.addEventListener("click", showModal);
+            if (openBtn) openBtn.addEventListener("click", function(e) {
+                e.stopPropagation();
+                const dd = document.getElementById("pwProfileDropdown");
+                if (dd) dd.classList.remove("show");
+                showModal();
+            });
 
             if (closeBtn) closeBtn.addEventListener("click", hideModal);
 
@@ -1754,6 +1765,44 @@
             // Initial UI sync
 
             updateThemeUI(document.documentElement.getAttribute("data-theme") || "dark");
+
+            // Game-style Interactive Theme Tutorial (first visit only)
+            try {
+                if (!localStorage.getItem("skillrock_theme_tutorial_seen")) {
+                    const targetEl = document.getElementById("pwProfileBtn") || document.getElementById("visitorThemeToggleBtn");
+                    if (targetEl) {
+                        targetEl.classList.add("sr-tutorial-highlight");
+                        const tip = document.createElement("div");
+                        tip.id = "themeGameTutorial";
+                        tip.style.cssText = "position:fixed;top:72px;right:18px;width:min(320px,calc(100vw - 32px));background:var(--bg-card);color:var(--text-main);border:2px solid #6366F1;border-radius:12px;padding:14px 16px;box-shadow:0 16px 40px rgba(0,0,0,0.35);z-index:10065;";
+                        tip.innerHTML = `
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                                <span style="font-size:0.74rem;font-weight:800;color:#6366F1;text-transform:uppercase;letter-spacing:0.04em;">🎮 Quick Tip • Pick Your Theme</span>
+                                <button type="button" id="srTutClose" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.1rem;line-height:1;">&times;</button>
+                            </div>
+                            <div style="font-size:0.84rem;color:var(--text-secondary);line-height:1.45;margin-bottom:12px;">
+                                Tap your <strong style="color:var(--text-main);">Profile icon (top-right) &rarr; Appearance</strong> anytime to switch between <strong>Light</strong> &amp; <strong>Dark</strong> mode!
+                            </div>
+                            <div style="display:flex;gap:8px;">
+                                <button type="button" id="srTutSwitch" class="btn btn-secondary btn-sm" style="flex:1;font-weight:700;border-radius:8px;">Switch Mode</button>
+                                <button type="button" id="srTutDone" class="btn btn-primary btn-sm" style="flex:1;font-weight:700;background:#6366F1;color:#fff;border:none;border-radius:8px;">Got It!</button>
+                            </div>
+                        `;
+                        document.body.appendChild(tip);
+                        const dismissTut = function() {
+                            targetEl.classList.remove("sr-tutorial-highlight");
+                            if (tip && tip.parentNode) tip.parentNode.removeChild(tip);
+                            try { localStorage.setItem("skillrock_theme_tutorial_seen", "1"); } catch(e) {}
+                        };
+                        document.getElementById("srTutClose").addEventListener("click", dismissTut);
+                        document.getElementById("srTutDone").addEventListener("click", dismissTut);
+                        document.getElementById("srTutSwitch").addEventListener("click", function() {
+                            const cur = document.documentElement.getAttribute("data-theme") || "dark";
+                            window.setSkillRockTheme(cur === "dark" ? "light" : "dark");
+                        });
+                    }
+                }
+            } catch(e) {}
 
         })();
 

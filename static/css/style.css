@@ -3,7 +3,7 @@
    Skill Rock — Central Theme System (WCAG 2.2 AA Compliant Light & Dark Modes)
    ========================================================================== */
 
-[data-theme="light"] {
+html[data-theme="light"] {
   --theme-mode: light;
   
   /* Specified Light Theme Palette */
@@ -2690,4 +2690,74 @@ html {
 
 .player-speed-select:focus {
   border-color: #6366F1;
+}
+
+/* ==========================================================================
+   Square-Grid UI Polish (Instagram & PW Proportions) + Light Mode Overrides
+   ========================================================================== */
+.card,
+.course-card-custom,
+.peer-student-card {
+  border-radius: 12px !important;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.btn,
+.btn-sm,
+.btn-primary,
+.btn-secondary {
+  border-radius: 8px !important;
+  max-width: 100%;
+}
+
+html[data-theme="light"] body {
+  background-color: var(--bg-page) !important;
+  color: var(--text-main) !important;
+}
+
+html[data-theme="light"] .pw-navbar,
+html[data-theme="light"] .pw-sidebar,
+html[data-theme="light"] .pw-dropdown-menu {
+  background-color: #FFFFFF !important;
+  color: #172033 !important;
+  border-color: #E1E6EF !important;
+}
+
+html[data-theme="light"] .pw-nav-item {
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .pw-nav-item.active {
+  background: #EEF2FF !important;
+  color: #4338CA !important;
+}
+
+html[data-theme="light"] .card,
+html[data-theme="light"] .course-card-custom {
+  background-color: #FFFFFF !important;
+  color: #172033 !important;
+  border-color: #E1E6EF !important;
+}
+
+html[data-theme="light"] .form-control,
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+
+/* Game-Style Theme Spotlight Tutorial */
+@keyframes srPulseRing {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.55), 0 0 22px rgba(99, 102, 241, 0.7); }
+  50% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0.45), 0 0 30px rgba(16, 185, 129, 0.8); }
+}
+
+.sr-tutorial-highlight {
+  position: relative !important;
+  z-index: 10060 !important;
+  border-radius: 10px !important;
+  animation: srPulseRing 1.4s ease-in-out infinite !important;
 }
