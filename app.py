@@ -63,22 +63,37 @@ def create_app(config_class=Config):
 
     # Initialize MongoDB connection, collections, and seed Super Admin & Default Courses
     is_testing = bool(app.config.get("TESTING")) or os.getenv("TESTING", "").strip().lower() in ("true", "1", "yes")
-    with app.app_context():
+
+    def _run_seeders():
         try:
-            db = get_db()
+            db_s = get_db()
             ensure_admin_user()
             ensure_default_courses()
             ensure_default_test_series()
             ensure_default_roadmaps()
-            if not is_testing and db.monthly_challenges.count_documents({}, limit=1) == 0:
+            if not is_testing and db_s.monthly_challenges.count_documents({}, limit=1) == 0:
                 from models.default_challenge_data import ensure_default_monthly_challenge
                 ensure_default_monthly_challenge()
-            # Bhavishya 1.0 permanently deprecated per user request
-            # ensure_default_bhavishya_subjects()
-            # ensure_default_bhavishya_live_batch()
         except Exception as e_init:
             import logging
             logging.getLogger(__name__).warning(f"Database initialization/seed notice: {e_init}")
+
+    with app.app_context():
+        if is_testing:
+            _run_seeders()
+        else:
+            # Warm DB connection & ensure admin synchronously; run heavy default seeders in background so first HTTP response is instant
+            try:
+                get_db()
+                ensure_admin_user()
+            except Exception as e_init:
+                import logging
+                logging.getLogger(__name__).warning(f"Database initialization notice: {e_init}")
+            import threading as _boot_threading
+            def _bg_seed():
+                with app.app_context():
+                    _run_seeders()
+            _boot_threading.Thread(target=_bg_seed, daemon=True).start()
 
     # Initialize Flask-Login
     login_manager = LoginManager()
@@ -291,9 +306,13 @@ def create_app(config_class=Config):
         }
 
     # Context processor for global navbar badges, admin status, and platform settings
+    _nav_badge_cache = {}
+    _nav_badge_ttl = 20  # seconds
+
     @app.context_processor
     def inject_global_data():
         from flask import g
+        import time as _time
         if (request.path or "").startswith("/static/"):
             return {
                 "is_pjax_request": False,
@@ -317,19 +336,38 @@ def create_app(config_class=Config):
             pending_payments_count = 0
             # Pjax partial responses do not render navbar/sidebar/notifications shell chrome
             if not is_pjax and current_user.is_authenticated and current_user.id:
-                pending_requests_count = SwapRequest.count({
-                    "receiver_id": str(current_user.id),
-                    "status": "pending"
-                })
-                unread_messages_count = Message.count_unread(current_user.id)
-                try:
-                    from models import Notification
-                    unread_notifications_count = Notification.count_unread(current_user.id)
-                    recent_notifs = Notification.find_by_recipient(current_user.id, limit=8)
-                    recent_notifications = Notification.serialize_batch(recent_notifs)
-                except Exception:
-                    unread_notifications_count = 0
-                    recent_notifications = []
+                uid_key = str(current_user.id)
+                now_ts = _time.time()
+                cached_badges = _nav_badge_cache.get(uid_key)
+                if not is_testing and cached_badges and (now_ts - cached_badges["ts"] < _nav_badge_ttl):
+                    pending_requests_count = cached_badges["pending_requests_count"]
+                    unread_messages_count = cached_badges["unread_messages_count"]
+                    unread_notifications_count = cached_badges["unread_notifications_count"]
+                    recent_notifications = cached_badges["recent_notifications"]
+                else:
+                    pending_requests_count = SwapRequest.count({
+                        "receiver_id": uid_key,
+                        "status": "pending"
+                    })
+                    unread_messages_count = Message.count_unread(current_user.id)
+                    try:
+                        from models import Notification
+                        unread_notifications_count = Notification.count_unread(current_user.id)
+                        recent_notifs = Notification.find_by_recipient(current_user.id, limit=8)
+                        recent_notifications = Notification.serialize_batch(recent_notifs)
+                    except Exception:
+                        unread_notifications_count = 0
+                        recent_notifications = []
+                    if not is_testing:
+                        if len(_nav_badge_cache) > 500:
+                            _nav_badge_cache.clear()
+                        _nav_badge_cache[uid_key] = {
+                            "ts": now_ts,
+                            "pending_requests_count": pending_requests_count,
+                            "unread_messages_count": unread_messages_count,
+                            "unread_notifications_count": unread_notifications_count,
+                            "recent_notifications": recent_notifications,
+                        }
 
                 if getattr(current_user, "is_admin", False) and (request.path or "").startswith("/admin"):
                     try:
@@ -353,11 +391,19 @@ def create_app(config_class=Config):
             }
         return g._cached_global_data
 
+    _landing_stats_cache = {"ts": 0.0, "data": None}
+
     # Public Landing Page Route (Authenticated students land directly on Learn & Build)
     @app.route("/")
     def index():
         if current_user.is_authenticated:
             return redirect(url_for("learning.courses_list"))
+
+        import time as _time
+        now_ts = _time.time()
+        if not is_testing and _landing_stats_cache["data"] and (now_ts - _landing_stats_cache["ts"] < 60):
+            cached = _landing_stats_cache["data"]
+            return render_template("index.html", **cached)
 
         # Real platform stats directly from MongoDB
         total_students = User.count()
@@ -370,15 +416,19 @@ def create_app(config_class=Config):
         except Exception:
             featured_courses = Course.find_all({"is_published": True}, limit=6)
 
-        return render_template(
-            "index.html",
-            total_students=total_students,
-            total_skills=total_skills,
-            completed_sessions=completed_sessions,
-            total_swaps=total_swaps,
-            popular_skills=popular_skills,
-            featured_courses=featured_courses
-        )
+        payload = {
+            "total_students": total_students,
+            "total_skills": total_skills,
+            "completed_sessions": completed_sessions,
+            "total_swaps": total_swaps,
+            "popular_skills": popular_skills,
+            "featured_courses": featured_courses,
+        }
+        if not is_testing:
+            _landing_stats_cache["data"] = payload
+            _landing_stats_cache["ts"] = now_ts
+
+        return render_template("index.html", **payload)
 
     # Dynamic Certificate Verification Root Alias
     @app.route("/verify/<cert_id>")
