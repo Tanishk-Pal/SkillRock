@@ -2761,3 +2761,79 @@ html[data-theme="light"] textarea {
   border-radius: 10px !important;
   animation: srPulseRing 1.4s ease-in-out infinite !important;
 }
+
+/* ==========================================================================
+   Light Theme High-Contrast Text & Surface Fixes (Dark Theme Untouched)
+   ========================================================================== */
+html[data-theme="light"] main [style*="color: #FFFFFF"],
+html[data-theme="light"] main [style*="color: #ffffff"],
+html[data-theme="light"] main [style*="color: #FFF"],
+html[data-theme="light"] main [style*="color: #F8FAFC"],
+html[data-theme="light"] main [style*="color: #F1F5F9"],
+html[data-theme="light"] main [style*="color: #E2E8F0"] {
+  color: #0F172A !important;
+}
+
+html[data-theme="light"] main [style*="color: #CBD5E1"],
+html[data-theme="light"] main [style*="color: #94A3B8"] {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] main [style*="color: #A5B4FC"],
+html[data-theme="light"] main [style*="color: #C4B5FD"],
+html[data-theme="light"] main [style*="color: #818CF8"] {
+  color: #4338CA !important;
+}
+
+html[data-theme="light"] main [style*="color: #FCD34D"],
+html[data-theme="light"] main [style*="color: #FBBF24"] {
+  color: #B45309 !important;
+}
+
+html[data-theme="light"] main [style*="background: rgba(255,255,255,0.03)"],
+html[data-theme="light"] main [style*="background: rgba(255,255,255,0.04)"],
+html[data-theme="light"] main [style*="background: rgba(255, 255, 255, 0.04)"],
+html[data-theme="light"] main [style*="background: rgba(0,0,0,0.2)"],
+html[data-theme="light"] main [style*="background: rgba(0,0,0,0.25)"],
+html[data-theme="light"] main [style*="background: rgba(0,0,0,0.3)"] {
+  background: #F1F5F9 !important;
+  border-color: #CBD5E1 !important;
+}
+
+/* Preserve white text on dark hero banners, thumbnails, and solid colored buttons */
+html[data-theme="light"] main .btn-primary,
+html[data-theme="light"] main .btn-primary *,
+html[data-theme="light"] main [style*="background: #6366F1"],
+html[data-theme="light"] main [style*="background: #6366F1"] *,
+html[data-theme="light"] main [style*="background: #4F46E5"],
+html[data-theme="light"] main [style*="background: #4F46E5"] *,
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #6366F1"],
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #6366F1"] *,
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #10B981"],
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #10B981"] *,
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #1E1B4B"],
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #1E1B4B"] *,
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #0F172A"],
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #0F172A"] *,
+html[data-theme="light"] main [style*="background: #0F172A"],
+html[data-theme="light"] main [style*="background: #0F172A"] *,
+html[data-theme="light"] main [style*="background: #1E293B"],
+html[data-theme="light"] main [style*="background: #1E293B"] *,
+html[data-theme="light"] main [style*="background: rgba(15, 23, 42"],
+html[data-theme="light"] main [style*="background: rgba(15, 23, 42"] *,
+html[data-theme="light"] main [style*="background: rgba(15,23,42"],
+html[data-theme="light"] main [style*="background: rgba(15,23,42"] *,
+html[data-theme="light"] main [style*="background: rgba(5, 150, 105"],
+html[data-theme="light"] main [style*="background: rgba(16, 185, 129, 0.95)"],
+html[data-theme="light"] main [style*="background: rgba(220, 38, 38"],
+html[data-theme="light"] main [style*="background: rgba(37, 99, 235"],
+html[data-theme="light"] main [style*="background: rgba(0,0,0,0.65)"] {
+  color: #FFFFFF !important;
+}
+
+html[data-theme="light"] main [style*="background: rgba(245, 158, 11, 0.9"],
+html[data-theme="light"] main [style*="background: rgba(245, 158, 11, 0.9"] *,
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #F59E0B"],
+html[data-theme="light"] main [style*="background: linear-gradient(135deg, #F59E0B"] * {
+  color: #0F172A !important;
+}
