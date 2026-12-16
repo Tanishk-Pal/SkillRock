@@ -1159,6 +1159,46 @@ def assessment_publish_results(aid):
     return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
 
 
+@teacher_bp.route("/assessments/<aid>/toggle-live", methods=["POST"])
+@login_required
+def assessment_toggle_live(aid):
+    """Smart 1-click ON/OFF toggle so teachers can start scheduled tests early or end them any time."""
+    _require_teacher_or_admin()
+    assessment = CollegeAssessment.get_by_id(aid)
+    if not assessment:
+        flash("Assessment not found.", "warning")
+        return redirect(url_for("teacher.assessments_dashboard"))
+    if not _can_access_assessment(current_user, assessment):
+        flash("Access Denied: This assessment is outside your Year scope.", "danger")
+        abort(403)
+
+    now = datetime.now(timezone.utc)
+    if assessment.live_status == "Live":
+        assessment.status = CollegeAssessment.STATUS_CLOSED
+        assessment.end_datetime = now
+        assessment.save()
+        flash(f"⏹ Test '{assessment.title}' turned OFF (Closed). No new students can start it.", "info")
+    else:
+        assessment.status = CollegeAssessment.STATUS_PUBLISHED
+        assessment.result_published = False
+        s_dt = assessment.start_datetime
+        if s_dt:
+            if s_dt.tzinfo is None:
+                s_dt = s_dt.replace(tzinfo=timezone.utc)
+        if not s_dt or s_dt > now:
+            assessment.start_datetime = now - timedelta(minutes=1)
+        e_dt = assessment.end_datetime
+        if e_dt:
+            if e_dt.tzinfo is None:
+                e_dt = e_dt.replace(tzinfo=timezone.utc)
+        if not e_dt or e_dt <= now:
+            assessment.end_datetime = now + timedelta(minutes=max(int(assessment.duration_minutes or 45), 60))
+        assessment.save()
+        flash(f"🟢 Test '{assessment.title}' is now ON (Live)! Students can start immediately.", "success")
+
+    return redirect(request.referrer or url_for("teacher.assessments_dashboard"))
+
+
 # ==============================================================================
 # QUESTION BANK MANAGEMENT (MCQ & PARAGRAPH / DESCRIPTIVE)
 # ==============================================================================
@@ -1700,6 +1740,11 @@ def student_take_assessment(assessment_slug):
             if assessment.result_published:
                 return redirect(url_for("teacher.student_assessment_result", attempt_id=latest.id))
             flash(f"You have already completed your permitted attempts ({assessment.max_attempts}) for this examination.", "info")
+            return redirect(url_for("test_series.landing"))
+
+        if assessment.status == CollegeAssessment.STATUS_CLOSED or assessment.live_status in ("Upcoming", "Closed", "Draft"):
+            msg = "This examination has not started yet." if assessment.live_status == "Upcoming" else "This examination is currently OFF / Closed by the faculty."
+            flash(msg, "warning")
             return redirect(url_for("test_series.landing"))
 
         # If student hasn't confirmed identity details yet (GET request), show verification gate

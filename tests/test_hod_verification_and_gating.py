@@ -342,6 +342,59 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
             g_r1 = g_tests[0]
         self.assertGreater(len(g_r1.questions), 0)
 
+    def test_teacher_smart_on_off_toggle_starts_early_and_ends_anytime(self):
+        now = datetime.now(timezone.utc)
+        future_test = CollegeAssessment({
+            "title": "Scheduled Future Unit Test",
+            "slug": "future-unit-test",
+            "subject_id": str(self.subj1.id),
+            "subject_name": self.subj1.name,
+            "subject_code": self.subj1.code,
+            "academic_year": "1",
+            "semester": 1,
+            "department": "CSE",
+            "teacher_id": str(self.admin.id),
+            "teacher_name": "Prof",
+            "duration_minutes": 30,
+            "total_marks": 10.0,
+            "passing_marks": 4.0,
+            "start_datetime": now + timedelta(hours=3),
+            "end_datetime": now + timedelta(hours=5),
+            "questions_data": [{"id": "q_1", "question_type": "mcq", "question_text": "1+1?", "marks": 1.0, "options": [{"id": "opt_1", "text": "2"}, {"id": "opt_2", "text": "3"}], "correct_answers": ["opt_1"]}],
+            "status": CollegeAssessment.STATUS_SCHEDULED,
+        }).save()
+
+        stu = User.get_by_id(self.student.id)
+        stu.college = "Bansal College Of Engineering"
+        stu.year = "1st Year"
+        stu.semester = 1
+        stu.branch = "CSE"
+        stu.hod_approval_status = "approved"
+        stu.save()
+
+        # Initially Upcoming -> student cannot start
+        self._login_session(stu)
+        self.assertEqual(self.client.get(f"/teacher/exam/{future_test.slug}", follow_redirects=False).status_code, 302)
+
+        # Teacher clicks ON -> immediately Live even though scheduled 3h in future
+        self._login_session(self.admin)
+        on_resp = self.client.post(f"/teacher/assessments/{future_test.id}/toggle-live", follow_redirects=False)
+        self.assertEqual(on_resp.status_code, 302)
+        self.assertEqual(CollegeAssessment.get_by_id(future_test.id).live_status, "Live")
+
+        # Approved student can start right away
+        self._login_session(stu)
+        self.assertEqual(self.client.get(f"/teacher/exam/{future_test.slug}").status_code, 200)
+
+        # Teacher clicks OFF -> immediately Closed and student is blocked
+        self._login_session(self.admin)
+        off_resp = self.client.post(f"/teacher/assessments/{future_test.id}/toggle-live", follow_redirects=False)
+        self.assertEqual(off_resp.status_code, 302)
+        self.assertEqual(CollegeAssessment.get_by_id(future_test.id).live_status, "Closed")
+
+        self._login_session(stu)
+        self.assertEqual(self.client.get(f"/teacher/exam/{future_test.slug}", follow_redirects=False).status_code, 302)
+
 
 if __name__ == "__main__":
     unittest.main()
