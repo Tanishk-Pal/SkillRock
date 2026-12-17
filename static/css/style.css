@@ -2837,3 +2837,49 @@ html[data-theme="light"] main [style*="background: linear-gradient(135deg, #F59E
 html[data-theme="light"] main [style*="background: linear-gradient(135deg, #F59E0B"] * {
   color: #0F172A !important;
 }
+
+/* Ensure form controls (inputs, selects, textareas) in Test Console / Forms stay crisp dark-on-light in Light Mode */
+html[data-theme="light"] main input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+html[data-theme="light"] main select,
+html[data-theme="light"] main textarea,
+html[data-theme="light"] main .form-control,
+html[data-theme="light"] main input[style*="background: #0F172A"],
+html[data-theme="light"] main select[style*="background: #0F172A"],
+html[data-theme="light"] main textarea[style*="background: #0F172A"],
+html[data-theme="light"] main input[style*="background: #1E293B"],
+html[data-theme="light"] main select[style*="background: #1E293B"],
+html[data-theme="light"] main textarea[style*="background: #1E293B"],
+html[data-theme="light"] main select option {
+  background-color: #FFFFFF !important;
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border-color: #CBD5E1 !important;
+}
+
+html[data-theme="light"] main input::placeholder,
+html[data-theme="light"] main textarea::placeholder {
+  color: #64748B !important;
+  opacity: 1 !important;
+}
+
+/* Native date/time picker calendar & clock icon visibility per theme */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator,
+html[data-theme="light"] input[type="time"]::-webkit-calendar-picker-indicator,
+html[data-theme="light"] input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: none;
+  cursor: pointer;
+}
+
+html[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="time"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(1) brightness(1.35);
+  cursor: pointer;
+}
