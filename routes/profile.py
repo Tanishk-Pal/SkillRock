@@ -280,6 +280,13 @@ def faculty_setup():
         current_user.hod_college = college
         current_user.assigned_year = assigned_year
         current_user.year = "All Years" if assigned_year == "all" else f"Year {assigned_year}"
+        current_user.faculty_requested_post = post_choice
+        if post_choice == "hod" and not getattr(current_user, "is_hod", False) and not getattr(current_user, "is_admin", False):
+            current_user.faculty_request_status = "pending"
+            current_user.save()
+            flash(f"🎓 HOD registration submitted for {college} ({branch})! Your College Director can now approve you directly from Director Desk.", "success")
+            return redirect(url_for("profile.faculty_setup", post="hod"))
+
         current_user.save()
 
         if getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False):

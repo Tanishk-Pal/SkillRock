@@ -294,17 +294,30 @@ def assessments_dashboard():
             branch_seen[b_raw.lower()] = b_raw
     available_branches = sorted(branch_seen.values(), key=lambda x: x.lower())
 
-    # Director Desk: HODs in Director's college
+    # Director Desk: HODs and pending HOD registrations in Director's college
     college_hods = []
+    pending_hod_requests = []
     if getattr(current_user, "is_director", False) or is_adm:
         hod_q = {"$or": [{"role": "hod"}, {"is_hod": True}]}
         all_hod_users = [User(d) for d in db.users.find(hod_q).sort("created_at", -1)]
+        pend_q = {
+            "faculty_requested_post": "hod",
+            "faculty_request_status": "pending",
+            "is_hod": {"$ne": True},
+            "role": {"$ne": "hod"},
+        }
+        all_pending_hods = [User(d) for d in db.users.find(pend_q).sort("updated_at", -1)]
         if is_adm:
             college_hods = all_hod_users
+            pending_hod_requests = all_pending_hods
         else:
             d_col = (getattr(current_user, "director_college", "") or getattr(current_user, "college", "") or "").strip().lower()
             college_hods = [
                 h for h in all_hod_users
+                if not d_col or (getattr(h, "hod_college", "") or getattr(h, "college", "") or "").strip().lower() in (d_col, "all", "")
+            ]
+            pending_hod_requests = [
+                h for h in all_pending_hods
                 if not d_col or (getattr(h, "hod_college", "") or getattr(h, "college", "") or "").strip().lower() in (d_col, "all", "")
             ]
 
@@ -328,6 +341,7 @@ def assessments_dashboard():
         reviewable_student_ids=reviewable_student_ids,
         hod_teachers=hod_teachers,
         college_hods=college_hods,
+        pending_hod_requests=pending_hod_requests,
         year_scope=year_scope,
         assigned_year=year_scope,
         assigned_year_label="All Years" if year_scope == "all" else f"Year {year_scope}",
@@ -338,6 +352,45 @@ def assessments_dashboard():
         filter_q=filter_q,
         available_branches=available_branches,
     )
+
+
+def _grant_hod_access(db, email, branch, target_year, d_college, title, appointed_by):
+    """Shared helper to promote/pre-authorize a user as HOD for a college, branch, and year."""
+    now = datetime.now(timezone.utc)
+    db.authorized_teachers.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "title": title,
+            "is_hod": True,
+            "hod_department": branch,
+            "hod_college": d_college,
+            "assigned_year": target_year,
+            "appointed_by": appointed_by,
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    User.invalidate_auth_teachers_cache()
+
+    existing = User.get_by_email(email)
+    if existing:
+        if existing.role != "admin":
+            existing.role = "hod"
+        existing._data["is_hod"] = True
+        existing._data["is_teacher"] = True
+        existing._data["teacher_title"] = title
+        existing.hod_department = branch
+        existing.branch = branch
+        existing.hod_college = d_college
+        existing.college = existing.college or d_college
+        existing.assigned_year = target_year
+        existing._data["assigned_year"] = target_year
+        existing.faculty_profile_completed = True
+        existing.faculty_requested_post = "hod"
+        existing.faculty_request_status = "approved"
+        existing.save()
+    return existing
 
 
 @teacher_bp.route("/director/appoint-hod", methods=["POST"])
@@ -362,43 +415,47 @@ def director_appoint_hod():
         return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
 
     db = get_db()
-    now = datetime.now(timezone.utc)
     title = request.form.get("teacher_title", "").strip() or f"HOD ({branch})"
-
-    db.authorized_teachers.update_one(
-        {"email": email},
-        {"$set": {
-            "email": email,
-            "title": title,
-            "is_hod": True,
-            "hod_department": branch,
-            "hod_college": d_college,
-            "assigned_year": target_year,
-            "appointed_by": getattr(current_user, "email", "director"),
-            "updated_at": now,
-        }, "$setOnInsert": {"created_at": now}},
-        upsert=True,
-    )
-    User.invalidate_auth_teachers_cache()
-
-    existing = User.get_by_email(email)
-    if existing:
-        if existing.role != "admin":
-            existing.role = "hod"
-        existing._data["is_hod"] = True
-        existing._data["is_teacher"] = True
-        existing._data["teacher_title"] = title
-        existing.hod_department = branch
-        existing.branch = branch
-        existing.hod_college = d_college
-        existing.college = existing.college or d_college
-        existing.assigned_year = target_year
-        existing._data["assigned_year"] = target_year
-        existing.faculty_profile_completed = True
-        existing.save()
+    _grant_hod_access(db, email, branch, target_year, d_college, title, getattr(current_user, "email", "director"))
 
     yr_lbl = "All Years" if target_year == "all" else f"Year {target_year}"
     flash(f"🎓 Appointed {email} as HOD for {d_college} • {branch} ({yr_lbl})!", "success")
+    return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
+
+
+@teacher_bp.route("/director/hod-decision/<user_id>", methods=["POST"])
+@login_required
+def director_hod_decision(user_id):
+    """One-click Approve / Reject for registered HOD requests in the Director's college."""
+    if not (getattr(current_user, "is_director", False) or getattr(current_user, "is_admin", False)):
+        abort(403)
+
+    target = User.get_by_id(user_id)
+    if not target:
+        flash("HOD applicant not found.", "warning")
+        return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
+
+    d_col = (getattr(current_user, "director_college", "") or getattr(current_user, "college", "") or "").strip()
+    t_col = (getattr(target, "hod_college", "") or getattr(target, "college", "") or "").strip()
+    if not getattr(current_user, "is_admin", False) and d_col and t_col and d_col.lower() != t_col.lower():
+        flash("You can only approve HOD requests for your own college.", "danger")
+        abort(403)
+
+    decision = request.form.get("decision", "").strip().lower()
+    if decision == "approve":
+        branch = (request.form.get("hod_department") or getattr(target, "hod_department", "") or getattr(target, "branch", "") or "CSE").strip()
+        target_year = normalize_assigned_year(request.form.get("assigned_year") or getattr(target, "assigned_year", "all") or "all", default="all")
+        college_val = d_col or t_col or "All"
+        title = f"HOD ({branch})"
+        _grant_hod_access(get_db(), target.email, branch, target_year, college_val, title, getattr(current_user, "email", "director"))
+        yr_lbl = "All Years" if target_year == "all" else f"Year {target_year}"
+        flash(f"✅ Approved {target.name} ({target.email}) as HOD for {college_val} • {branch} ({yr_lbl})!", "success")
+    elif decision == "reject":
+        target.faculty_request_status = "rejected"
+        target._data["is_hod"] = False
+        target.save()
+        flash(f"Declined HOD request for {target.email}.", "info")
+
     return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
 
 

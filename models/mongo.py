@@ -509,6 +509,8 @@ class User(UserMixin):
         self.director_college = self._data.get("director_college", "") or ""
         self.director_approval_status = self._data.get("director_approval_status", "not_submitted") or "not_submitted"
         self.faculty_profile_completed = bool(self._data.get("faculty_profile_completed", False))
+        self.faculty_requested_post = self._data.get("faculty_requested_post", "") or ""
+        self.faculty_request_status = self._data.get("faculty_request_status", "not_submitted") or "not_submitted"
         self.bio = self._data.get("bio", "")
         self.avatar_seed = self._data.get("avatar_seed", "")
         try:
@@ -865,6 +867,8 @@ class User(UserMixin):
         self._data["director_college"] = self.director_college
         self._data["director_approval_status"] = self.director_approval_status
         self._data["faculty_profile_completed"] = self.faculty_profile_completed
+        self._data["faculty_requested_post"] = self.faculty_requested_post
+        self._data["faculty_request_status"] = self.faculty_request_status
         self._data["hod_reviewed_at"] = self.hod_reviewed_at
         self._data["hod_rejection_reason"] = self.hod_rejection_reason
         self._data["bio"] = self.bio

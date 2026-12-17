@@ -453,6 +453,43 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.assertEqual(hod_user.hod_college, "LNCT (Lakshmi Narain College of Technology)")
         self.assertEqual(hod_user.effective_year_scope, "1")
 
+        # 6. Registered HOD appears automatically on Director Desk for one-click approval (no email typing)
+        self.client.get("/logout")
+        self.client.post("/faculty-login", data={
+            "post_choice": "hod",
+            "email": "hod.it.yr2@college.edu",
+            "password": "HodPass123!",
+            "name": "Prof. IT HOD",
+        }, follow_redirects=False)
+        self.client.post("/profile/faculty-setup", data={
+            "post_choice": "hod",
+            "name": "Prof. IT HOD",
+            "college": "LNCT (Lakshmi Narain College of Technology)",
+            "branch": "IT",
+            "assigned_year": "2",
+        }, follow_redirects=False)
+
+        pending_hod = User.get_by_email("hod.it.yr2@college.edu")
+        self.assertEqual(pending_hod.faculty_request_status, "pending")
+        self.assertFalse(pending_hod.is_hod)
+
+        self._login_session(dir_approved)
+        desk2 = self.client.get("/teacher/assessments?tab=director_hods")
+        self.assertIn(b"hod.it.yr2@college.edu", desk2.data)
+        self.assertIn(b"Approve HOD", desk2.data)
+
+        dec_resp = self.client.post(f"/teacher/director/hod-decision/{pending_hod.id}", data={
+            "decision": "approve",
+            "hod_department": "IT",
+            "assigned_year": "2",
+        }, follow_redirects=False)
+        self.assertEqual(dec_resp.status_code, 302)
+        approved_hod2 = User.get_by_id(pending_hod.id)
+        self.assertTrue(approved_hod2.is_hod)
+        self.assertEqual(approved_hod2.hod_department, "IT")
+        self.assertEqual(approved_hod2.effective_year_scope, "2")
+        self.assertEqual(approved_hod2.faculty_request_status, "approved")
+
 
 if __name__ == "__main__":
     unittest.main()
