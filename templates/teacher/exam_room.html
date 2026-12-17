@@ -393,6 +393,34 @@
         </div>
     </main>
 
+    <!-- Fullscreen Enforcement Overlay -->
+    <div id="fullscreenGateOverlay" class="modal-overlay" style="z-index: 1030; display: none; background: rgba(2, 6, 23, 0.96);">
+        <div class="modal-box" style="border: 2px solid #6366F1; max-width: 440px;">
+            <div style="width: 56px; height: 56px; border-radius: 50%; background: rgba(99,102,241,0.18); color: #818CF8; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+                <i data-lucide="maximize-2" style="width: 26px; height: 26px;"></i>
+            </div>
+            <h3 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin-bottom: 8px;">
+                Full-Screen Examination Mode Required
+            </h3>
+            <p style="font-size: 0.88rem; color: #CBD5E1; margin-bottom: 20px; line-height: 1.5;">
+                This test must be taken in full-screen mode. Exiting full-screen or switching screens logs an anti-cheat warning.
+            </p>
+            <button type="button" onclick="enterExamFullscreen()" class="btn btn-primary" style="width: 100%; font-weight: 800; background: #6366F1; padding: 12px 18px; border-radius: 10px;">
+                Enter Full-Screen &amp; Continue Test
+            </button>
+        </div>
+    </div>
+
+    <!-- Live OpenCV Camera Proctoring Mini Widget -->
+    {% if assessment.integrity_settings.camera_proctoring %}
+    <div id="proctorCameraWidget" style="position: fixed; bottom: 16px; left: 16px; z-index: 990; background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 12px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); width: 152px;">
+        <video id="proctorLiveVideo" autoplay playsinline muted style="width: 134px; height: 96px; border-radius: 8px; background: #020617; object-fit: cover; display: block; transform: scaleX(-1);"></video>
+        <div id="proctorCamStatus" style="font-size: 0.68rem; font-weight: 800; color: #10B981; margin-top: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            🟢 OpenCV Active
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Warning Modal for Integrity Events -->
     <div id="integrityWarningModal" class="modal-overlay" style="z-index: 1010;">
         <div class="modal-box" style="border: 2px solid #EF4444;">
@@ -833,6 +861,93 @@
 
         function dismissWarningModal() {
             document.getElementById("integrityWarningModal").style.display = "none";
+            if (INTEGRITY.fullscreen_monitoring && !document.fullscreenElement) {
+                enterExamFullscreen();
+            }
+        }
+
+        function enterExamFullscreen() {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+            if (req) {
+                Promise.resolve(req.call(el)).then(() => {
+                    document.getElementById("fullscreenGateOverlay").style.display = "none";
+                }).catch(() => {});
+            } else {
+                document.getElementById("fullscreenGateOverlay").style.display = "none";
+            }
+        }
+
+        if (INTEGRITY.fullscreen_monitoring) {
+            document.addEventListener("fullscreenchange", () => {
+                const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
+                if (!document.fullscreenElement && !submitOpen) {
+                    document.getElementById("fullscreenGateOverlay").style.display = "flex";
+                    recordIntegrityViolation("fullscreen_exit", "Exited full-screen examination mode.");
+                } else if (document.fullscreenElement) {
+                    document.getElementById("fullscreenGateOverlay").style.display = "none";
+                }
+            });
+        }
+
+        // OpenCV Live Face Monitoring (checks every 5s; triggers warning if anomaly persists >= 35s)
+        let proctorStream = null;
+        async function initExamProctorCamera() {
+            if (!INTEGRITY.camera_proctoring) return;
+            const video = document.getElementById("proctorLiveVideo");
+            const statusEl = document.getElementById("proctorCamStatus");
+            if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+            try {
+                proctorStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 240, height: 180 }, audio: false });
+                video.srcObject = proctorStream;
+                const canvas = document.createElement("canvas");
+                canvas.width = 240;
+                canvas.height = 180;
+                const ctx = canvas.getContext("2d");
+
+                setInterval(async () => {
+                    if (!video.videoWidth) return;
+                    const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
+                    if (submitOpen) return;
+                    ctx.drawImage(video, 0, 0, 240, 180);
+                    const frame = canvas.toDataURL("image/jpeg", 0.65);
+                    try {
+                        const r = await fetch(`/teacher/exam/${ATTEMPT_ID}/proctor-frame`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ frame })
+                        });
+                        const d = await r.json();
+                        if (!d || d.closed) return;
+                        if (d.cancelled && d.redirect_url) {
+                            alert(d.cancellation_reason || "Exam cancelled due to camera proctoring violations.");
+                            window.location.href = d.redirect_url;
+                            return;
+                        }
+                        if (d.warning_triggered) {
+                            warningCount = d.warning_count;
+                            document.getElementById("warningCounterDisplay").innerText = `${warningCount} / ${d.max_warnings}`;
+                            document.getElementById("modalWarnCount").innerText = warningCount;
+                            document.getElementById("violationReason").innerText = d.reason || "Camera proctoring violation detected.";
+                            document.getElementById("integrityWarningModal").style.display = "flex";
+                        } else if (d.anomaly) {
+                            statusEl.style.color = "#F59E0B";
+                            statusEl.innerText = d.multiple_faces ? `⚠️ ${d.face_count} Faces (${d.anomaly_seconds}s)` : `⚠️ Face Mismatch (${d.anomaly_seconds}s)`;
+                        } else if (d.face_count === 0) {
+                            statusEl.style.color = "#94A3B8";
+                            statusEl.innerText = "🟡 Face Not Visible";
+                        } else {
+                            statusEl.style.color = "#10B981";
+                            statusEl.innerText = "🟢 Face Verified";
+                        }
+                    } catch (err) {}
+                }, 5000);
+            } catch (err) {
+                if (statusEl) {
+                    statusEl.style.color = "#EF4444";
+                    statusEl.innerText = "❌ Camera Blocked";
+                }
+            }
         }
 
         // Attach listeners based on examination's integrity policy
@@ -868,6 +983,10 @@
         document.addEventListener("DOMContentLoaded", () => {
             initTimer();
             renderQuestion(0);
+            if (INTEGRITY.fullscreen_monitoring && !document.fullscreenElement) {
+                document.getElementById("fullscreenGateOverlay").style.display = "flex";
+            }
+            initExamProctorCamera();
             if (window.lucide) window.lucide.createIcons();
         });
     </script>

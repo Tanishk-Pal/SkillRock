@@ -15,7 +15,7 @@ import sys
 import urllib.parse
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, Response
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, Response, current_app
 from flask_login import login_required, current_user
 
 from models.academic_assessment import (
@@ -1020,7 +1020,8 @@ def assessment_create():
         copy_paste_monitoring = request.form.get("copy_paste_monitoring") == "on"
         context_menu_monitoring = request.form.get("context_menu_monitoring") == "on"
         keyboard_shortcut_monitoring = request.form.get("keyboard_shortcut_monitoring") == "on"
-        camera_permission = request.form.get("camera_permission", "optional").strip()
+        camera_proctoring = request.form.get("camera_proctoring") == "on"
+        camera_permission = "required" if camera_proctoring else request.form.get("camera_permission", "off").strip()
         max_warnings = int(request.form.get("max_warnings", 3))
         auto_submit_on_limit = request.form.get("auto_submit_on_limit") == "on"
         randomize_questions = request.form.get("randomize_questions") == "on"
@@ -1109,6 +1110,7 @@ def assessment_create():
                 "context_menu_monitoring": context_menu_monitoring,
                 "keyboard_shortcut_monitoring": keyboard_shortcut_monitoring,
                 "camera_permission": camera_permission,
+                "camera_proctoring": camera_proctoring,
                 "max_warnings": max_warnings,
                 "auto_submit_on_limit": auto_submit_on_limit,
                 "randomize_questions": randomize_questions,
@@ -1224,6 +1226,7 @@ def assessment_edit(aid):
 
         # Integrity Settings
         preset = request.form.get("integrity_preset", "standard").strip()
+        cam_proctoring = request.form.get("camera_proctoring") == "on"
         assessment.integrity_settings = {
             "preset": preset,
             "fullscreen_monitoring": request.form.get("fullscreen_monitoring") == "on",
@@ -1231,7 +1234,8 @@ def assessment_edit(aid):
             "copy_paste_monitoring": request.form.get("copy_paste_monitoring") == "on",
             "context_menu_monitoring": request.form.get("context_menu_monitoring") == "on",
             "keyboard_shortcut_monitoring": request.form.get("keyboard_shortcut_monitoring") == "on",
-            "camera_permission": request.form.get("camera_permission", "optional").strip(),
+            "camera_permission": "required" if cam_proctoring else request.form.get("camera_permission", "off").strip(),
+            "camera_proctoring": cam_proctoring,
             "max_warnings": int(request.form.get("max_warnings", 3)),
             "auto_submit_on_limit": request.form.get("auto_submit_on_limit") == "on",
             "randomize_questions": request.form.get("randomize_questions") == "on",
@@ -1959,6 +1963,19 @@ def student_take_assessment(assessment_slug):
                 default_semester=sem_val
             )
 
+        cam_required = bool((assessment.integrity_settings or {}).get("camera_proctoring", True))
+        ref_photo_b64 = request.form.get("proctor_ref_photo", "").strip()
+        if cam_required and not ref_photo_b64 and not current_app.config.get("TESTING"):
+            flash("Camera verification photo is required to begin this examination.", "warning")
+            return render_template(
+                "teacher/exam_verify.html",
+                assessment=assessment,
+                default_name=student_name,
+                default_email=student_email,
+                default_enrollment=enrollment_id,
+                default_semester=sem_val
+            )
+
         # Create new verified attempt with server-side authoritative deadline
         now = datetime.now(timezone.utc)
         deadline = now + timedelta(minutes=assessment.duration_minutes)
@@ -1994,9 +2011,15 @@ def student_take_assessment(assessment_slug):
             "integrity_events": []
         }).save()
 
+        if ref_photo_b64:
+            from services.proctor_cv import save_reference_photo
+            save_reference_photo(str(active_attempt.id), ref_photo_b64)
+
     # If active attempt has expired, auto-submit
     if active_attempt.is_expired:
         _evaluate_academic_attempt(active_attempt, assessment)
+        from services.proctor_cv import delete_reference_photo
+        delete_reference_photo(str(active_attempt.id))
         flash("Examination deadline reached. Your responses were automatically submitted.", "info")
         if assessment.result_published:
             return redirect(url_for("teacher.student_assessment_result", attempt_id=active_attempt.id))
@@ -2060,6 +2083,9 @@ def student_integrity_event(attempt_id):
     details = payload.get("details", "Focus loss or tab navigation detected")
 
     recorded, count, cancelled = attempt.add_integrity_event(event_type, details=details, max_warnings=max_warn)
+    if cancelled:
+        from services.proctor_cv import delete_reference_photo
+        delete_reference_photo(str(attempt.id))
 
     return jsonify({
         "recorded": recorded,
@@ -2068,6 +2094,113 @@ def student_integrity_event(attempt_id):
         "cancelled": cancelled,
         "cancellation_reason": attempt.cancellation_reason if cancelled else "",
         "redirect_url": url_for("test_series.landing") if cancelled else None
+    })
+
+
+@teacher_bp.route("/exam/validate-photo", methods=["POST"])
+@login_required
+def student_validate_proctor_photo():
+    """Pre-exam endpoint: verifies webcam capture contains exactly one clear face."""
+    payload = request.get_json(silent=True) or {}
+    photo_b64 = payload.get("photo", "")
+    from services.proctor_cv import _decode_b64_image, _detect_faces
+    import cv2
+
+    img = _decode_b64_image(photo_b64)
+    if img is None:
+        return jsonify({"ok": False, "message": "Could not read camera photo. Please try again."}), 400
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = _detect_faces(gray)
+    if len(faces) == 0:
+        return jsonify({"ok": False, "face_count": 0, "message": "No face detected. Face the camera in good lighting."}), 200
+    if len(faces) > 1:
+        return jsonify({"ok": False, "face_count": len(faces), "message": f"{len(faces)} faces detected. Only you should be visible."}), 200
+    return jsonify({"ok": True, "face_count": 1, "message": "Face verified! You can start the test."}), 200
+
+
+@teacher_bp.route("/exam/<attempt_id>/proctor-frame", methods=["POST"])
+@login_required
+def student_proctor_frame(attempt_id):
+    """
+    Analyzes a periodic webcam frame with OpenCV against the candidate's reference photo.
+    Triggers an integrity warning if a different person or 2+ faces persist for 35 seconds (30-40s window).
+    """
+    attempt = CollegeAssessmentAttempt.get_by_id(attempt_id)
+    if not attempt or attempt.user_id != str(current_user.id):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    if attempt.status != CollegeAssessmentAttempt.STATUS_IN_PROGRESS:
+        return jsonify({"ok": False, "closed": True}), 200
+
+    payload = request.get_json(silent=True) or {}
+    frame_b64 = payload.get("frame", "")
+    from services.proctor_cv import analyze_exam_frame, delete_reference_photo
+
+    res = analyze_exam_frame(attempt_id, frame_b64)
+    if not res.get("ok"):
+        return jsonify(res), 200
+
+    anomaly = bool(res.get("multiple_faces") or (res.get("face_match") is False))
+    now = datetime.now(timezone.utc)
+    anomaly_started = attempt._data.get("proctor_anomaly_started_at")
+
+    warning_triggered = False
+    recorded = False
+    count = attempt.warning_count
+    cancelled = False
+    assessment = CollegeAssessment.get_by_id(attempt.assessment_id)
+    max_warn = assessment.integrity_settings.get("max_warnings", 3) if assessment else 3
+    reason = ""
+
+    if anomaly:
+        if anomaly_started is None:
+            attempt._data["proctor_anomaly_started_at"] = now
+            attempt.save()
+            elapsed = 0.0
+        else:
+            if isinstance(anomaly_started, str):
+                try:
+                    anomaly_started = datetime.fromisoformat(anomaly_started)
+                except Exception:
+                    anomaly_started = now
+            if anomaly_started.tzinfo is None:
+                anomaly_started = anomaly_started.replace(tzinfo=timezone.utc)
+            elapsed = (now - anomaly_started).total_seconds()
+
+        if elapsed >= 35.0:
+            attempt._data["proctor_anomaly_started_at"] = None
+            attempt.save()
+            if res.get("multiple_faces"):
+                ev_type = "camera_multiple_faces"
+                reason = f"Multiple faces ({res.get('face_count')}) detected in camera for 35+ seconds."
+            else:
+                ev_type = "camera_face_mismatch"
+                reason = "Different person / face mismatch detected in camera for 35+ seconds."
+            recorded, count, cancelled = attempt.add_integrity_event(ev_type, details=reason, max_warnings=max_warn)
+            warning_triggered = True
+            if cancelled:
+                delete_reference_photo(str(attempt.id))
+    else:
+        elapsed = 0.0
+        if anomaly_started is not None:
+            attempt._data["proctor_anomaly_started_at"] = None
+            attempt.save()
+
+    return jsonify({
+        "ok": True,
+        "face_count": res.get("face_count", 0),
+        "multiple_faces": res.get("multiple_faces", False),
+        "face_match": res.get("face_match"),
+        "similarity": res.get("similarity", 0.0),
+        "anomaly": anomaly,
+        "anomaly_seconds": int(elapsed),
+        "warning_triggered": warning_triggered,
+        "recorded": recorded,
+        "warning_count": count,
+        "max_warnings": max_warn,
+        "reason": reason,
+        "cancelled": cancelled,
+        "cancellation_reason": attempt.cancellation_reason if cancelled else "",
+        "redirect_url": url_for("test_series.landing") if cancelled else None,
     })
 
 
@@ -2117,6 +2250,8 @@ def student_submit_assessment(attempt_id):
 
     assessment = CollegeAssessment.get_by_id(attempt.assessment_id)
     _evaluate_academic_attempt(attempt, assessment)
+    from services.proctor_cv import delete_reference_photo
+    delete_reference_photo(str(attempt.id))
 
     if assessment and assessment.result_published:
         redirect_url = url_for("teacher.student_assessment_result", attempt_id=attempt.id)

@@ -358,6 +358,11 @@
                 </label>
 
                 <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
+                    <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">OpenCV Camera &amp; Face Proctoring</span>
+                    <input type="checkbox" name="camera_proctoring" {% if not assessment or assessment.integrity_settings.camera_proctoring %}checked{% endif %} style="accent-color: #10B981; transform: scale(1.15);">
+                </label>
+
+                <label style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); cursor: pointer;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: #E2E8F0;">Auto-Submit on Warning Threshold</span>
                     <input type="checkbox" name="auto_submit_on_limit" {% if not assessment or assessment.integrity_settings.auto_submit_on_limit %}checked{% endif %} style="accent-color: #6366F1; transform: scale(1.15);">
                 </label>

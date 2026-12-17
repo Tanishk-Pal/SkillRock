@@ -528,6 +528,70 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.assertEqual(approved_teacher.effective_year_scope, "2")
         self.assertEqual(approved_teacher.faculty_request_status, "approved")
 
+    def test_opencv_proctor_reference_35s_warning_and_auto_delete(self):
+        import base64
+        from unittest.mock import patch
+        import cv2
+        import numpy as np
+        from services import proctor_cv
+        from models.academic_assessment import CollegeAssessmentAttempt
+
+        # Approve student & start test
+        self.student.college = "Bansal College Of Engineering"
+        self.student.branch = "CSE"
+        self.student.year = "1st Year"
+        self.student.semester = 1
+        self.student.hod_approval_status = "approved"
+        self.student.save()
+        self._login_session(self.student)
+
+        # Create dummy JPEG frame
+        blank = np.zeros((180, 240, 3), dtype=np.uint8)
+        cv2.rectangle(blank, (60, 30), (180, 150), (200, 200, 200), -1)
+        _, buf = cv2.imencode(".jpg", blank)
+        b64_img = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+        with patch("services.proctor_cv._detect_faces", return_value=[(60, 30, 120, 120)]):
+            resp = self.client.post(f"/teacher/exam/{self.test_yr1.slug}", data={
+                "student_name": self.student.name,
+                "enrollment_no": "0101CS221099",
+                "student_email": self.student.email,
+                "semester": "1",
+                "proctor_ref_photo": b64_img,
+            }, follow_redirects=False)
+            self.assertEqual(resp.status_code, 200)
+
+        att_doc = self.db.college_assessment_attempts.find_one({"user_id": str(self.student.id), "assessment_id": str(self.test_yr1.id)})
+        self.assertIsNotNone(att_doc)
+        attempt = CollegeAssessmentAttempt(att_doc)
+        ref_path = proctor_cv._safe_ref_path(str(attempt.id))
+        self.assertTrue(os.path.exists(ref_path))
+
+        # 2 faces appear at t=0 -> starts timer, no warning yet
+        with patch("services.proctor_cv._detect_faces", return_value=[(20, 20, 60, 60), (140, 20, 60, 60)]):
+            r1 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"frame": b64_img}).get_json()
+            self.assertTrue(r1["anomaly"])
+            self.assertFalse(r1["warning_triggered"])
+
+        # Simulate 36 seconds elapsed with 2+ faces -> warning triggers
+        self.db.college_assessment_attempts.update_one(
+            {"_id": attempt._id},
+            {"$set": {"proctor_anomaly_started_at": datetime.now(timezone.utc) - timedelta(seconds=36)}}
+        )
+        with patch("services.proctor_cv._detect_faces", return_value=[(20, 20, 60, 60), (140, 20, 60, 60)]):
+            r2 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"frame": b64_img}).get_json()
+            self.assertTrue(r2["warning_triggered"])
+            self.assertEqual(r2["warning_count"], 1)
+
+        # Submit exam -> reference photo is automatically deleted
+        sub = self.client.post(
+            f"/teacher/exam/{attempt.id}/submit",
+            json={"responses": {}},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(sub.status_code, 200)
+        self.assertFalse(os.path.exists(ref_path))
+
 
 if __name__ == "__main__":
     unittest.main()

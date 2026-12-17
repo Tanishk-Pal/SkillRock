@@ -376,7 +376,8 @@ class CollegeAssessment:
             "copy_paste_monitoring": bool(integrity.get("copy_paste_monitoring", True)),
             "context_menu_monitoring": bool(integrity.get("context_menu_monitoring", True)),
             "keyboard_shortcut_monitoring": bool(integrity.get("keyboard_shortcut_monitoring", True)),
-            "camera_permission": integrity.get("camera_permission", "optional"),  # off, optional, required
+            "camera_permission": integrity.get("camera_permission", "required"),  # off, optional, required
+            "camera_proctoring": bool(integrity.get("camera_proctoring", True)),
             "attempt_resumption": integrity.get("attempt_resumption", "allowed"),  # allowed, restricted
             "max_warnings": int(integrity.get("max_warnings", 3)),
             "auto_submit_on_limit": bool(integrity.get("auto_submit_on_limit", True)),

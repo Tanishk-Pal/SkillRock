@@ -71,7 +71,8 @@
         {% endif %}
 
         <!-- Verification Form -->
-        <form method="POST" action="{{ url_for('teacher.student_take_assessment', assessment_slug=assessment.slug) }}" style="display: flex; flex-direction: column; gap: 18px;">
+        <form id="examVerifyForm" method="POST" action="{{ url_for('teacher.student_take_assessment', assessment_slug=assessment.slug) }}" style="display: flex; flex-direction: column; gap: 18px;">
+            <input type="hidden" name="proctor_ref_photo" id="proctorRefPhotoInput" value="">
 
             <div style="font-size: 1rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="user-check" style="color: #10B981; width: 18px; height: 18px;"></i>
@@ -130,13 +131,45 @@
                 </label>
             </div>
 
+            <!-- Camera Proctoring Identity Capture -->
+            {% if assessment.integrity_settings.camera_proctoring %}
+            <div id="cameraVerifyBox" style="background: rgba(15, 23, 42, 0.75); border: 1.5px solid rgba(56, 189, 248, 0.35); border-radius: 14px; padding: 16px; margin-top: 4px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+                    <div style="font-size: 0.9rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+                        <i data-lucide="camera" style="color: #38BDF8; width: 18px; height: 18px;"></i>
+                        <span>Live Camera Verification (Required)</span>
+                    </div>
+                    <span id="camStatusBadge" style="font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 9999px; background: rgba(245, 158, 11, 0.18); color: #F59E0B;">
+                        ⏳ Waiting for Camera Photo
+                    </span>
+                </div>
+                <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap;">
+                    <video id="verifyCamVideo" autoplay playsinline muted style="width: 180px; height: 135px; border-radius: 10px; background: #020617; object-fit: cover; border: 1px solid rgba(255,255,255,0.12); transform: scaleX(-1);"></video>
+                    <img id="verifyCamSnap" alt="Captured Photo" style="display: none; width: 180px; height: 135px; border-radius: 10px; object-fit: cover; border: 2px solid #10B981; transform: scaleX(-1);">
+                    <div style="flex: 1; min-width: 200px;">
+                        <p id="camHintText" style="font-size: 0.8rem; color: #CBD5E1; margin: 0 0 10px 0; line-height: 1.45;">
+                            Allow camera access and capture a clear photo of your face. OpenCV will monitor your test session and automatically delete your photo once the test ends.
+                        </p>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button type="button" id="capturePhotoBtn" onclick="captureAndVerifyPhoto()" class="btn btn-sm" style="background: #38BDF8; color: #0F172A; font-weight: 800; border: none; border-radius: 8px; padding: 8px 14px;">
+                                📸 Capture &amp; Verify Face
+                            </button>
+                            <button type="button" id="retakePhotoBtn" onclick="retakeVerifyPhoto()" class="btn btn-sm" style="display: none; background: rgba(255,255,255,0.08); color: #E2E8F0; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 8px 12px;">
+                                Retake
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
             <!-- Action Buttons -->
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; flex-wrap: wrap; gap: 12px;">
                 <a href="{{ url_for('test_series.landing') }}" class="btn btn-secondary" style="border-radius: 10px; padding: 11px 20px; font-weight: 600;">
                     Cancel
                 </a>
 
-                <button type="submit" class="btn btn-primary" style="background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 10px; padding: 12px 28px; font-weight: 800; font-size: 0.95rem; box-shadow: 0 4px 16px rgba(16,185,129,0.35); display: inline-flex; align-items: center; gap: 8px;">
+                <button type="submit" id="beginExamBtn" {% if assessment.integrity_settings.camera_proctoring %}disabled{% endif %} class="btn btn-primary" style="background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 10px; padding: 12px 28px; font-weight: 800; font-size: 0.95rem; box-shadow: 0 4px 16px rgba(16,185,129,0.35); display: inline-flex; align-items: center; gap: 8px; {% if assessment.integrity_settings.camera_proctoring %}opacity: 0.5; cursor: not-allowed;{% endif %}">
                     <i data-lucide="play" style="width: 16px; height: 16px;"></i>
                     <span>Confirm Details &amp; Begin Examination</span>
                 </button>
@@ -149,9 +182,113 @@
 </div>
 
 <script>
+    const CAM_REQUIRED = {{ 'true' if assessment.integrity_settings.camera_proctoring else 'false' }};
+    const FULLSCREEN_REQUIRED = {{ 'true' if assessment.integrity_settings.fullscreen_monitoring else 'false' }};
+    let verifyStream = null;
+
+    async function initVerifyCamera() {
+        if (!CAM_REQUIRED) return;
+        const badge = document.getElementById("camStatusBadge");
+        const hint = document.getElementById("camHintText");
+        const video = document.getElementById("verifyCamVideo");
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            badge.innerText = "❌ Camera Unsupported";
+            badge.style.background = "rgba(239,68,68,0.2)";
+            badge.style.color = "#F87171";
+            hint.innerText = "Your browser does not support camera access. Please use Chrome/Edge on a device with a webcam.";
+            return;
+        }
+        try {
+            verifyStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 320, height: 240 }, audio: false });
+            video.srcObject = verifyStream;
+        } catch (err) {
+            badge.innerText = "❌ Camera Permission Blocked";
+            badge.style.background = "rgba(239,68,68,0.2)";
+            badge.style.color = "#F87171";
+            hint.innerText = "Camera permission is required to start this test. Please allow camera access in your browser address bar and reload.";
+        }
+    }
+
+    async function captureAndVerifyPhoto() {
+        const video = document.getElementById("verifyCamVideo");
+        const snap = document.getElementById("verifyCamSnap");
+        const badge = document.getElementById("camStatusBadge");
+        const hint = document.getElementById("camHintText");
+        const btn = document.getElementById("capturePhotoBtn");
+        const beginBtn = document.getElementById("beginExamBtn");
+        if (!verifyStream || !video.videoWidth) {
+            hint.innerText = "Camera is not ready yet. Please allow camera permission first.";
+            return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 240;
+        canvas.getContext("2d").drawImage(video, 0, 0, 320, 240);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+
+        btn.disabled = true;
+        btn.innerText = "Verifying Face...";
+        try {
+            const resp = await fetch("{{ url_for('teacher.student_validate_proctor_photo') }}", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ photo: dataUrl })
+            });
+            const data = await resp.json();
+            if (data.ok) {
+                document.getElementById("proctorRefPhotoInput").value = dataUrl;
+                snap.src = dataUrl;
+                snap.style.display = "block";
+                video.style.display = "none";
+                document.getElementById("retakePhotoBtn").style.display = "inline-block";
+                btn.style.display = "none";
+                badge.innerText = "✅ Face Verified";
+                badge.style.background = "rgba(16,185,129,0.2)";
+                badge.style.color = "#10B981";
+                hint.innerText = data.message;
+                beginBtn.disabled = false;
+                beginBtn.style.opacity = "1";
+                beginBtn.style.cursor = "pointer";
+            } else {
+                badge.innerText = "⚠️ Try Again";
+                badge.style.background = "rgba(245,158,11,0.2)";
+                badge.style.color = "#F59E0B";
+                hint.innerText = data.message || "Could not verify face. Try again.";
+            }
+        } catch (e) {
+            hint.innerText = "Network error while verifying face. Please try again.";
+        } finally {
+            btn.disabled = false;
+            btn.innerText = "📸 Capture & Verify Face";
+        }
+    }
+
+    function retakeVerifyPhoto() {
+        document.getElementById("proctorRefPhotoInput").value = "";
+        document.getElementById("verifyCamSnap").style.display = "none";
+        document.getElementById("verifyCamVideo").style.display = "block";
+        document.getElementById("retakePhotoBtn").style.display = "none";
+        document.getElementById("capturePhotoBtn").style.display = "inline-block";
+        const beginBtn = document.getElementById("beginExamBtn");
+        beginBtn.disabled = true;
+        beginBtn.style.opacity = "0.5";
+        beginBtn.style.cursor = "not-allowed";
+    }
+
     document.addEventListener("DOMContentLoaded", function() {
-        if (window.lucide) {
-            window.lucide.createIcons();
+        if (window.lucide) window.lucide.createIcons();
+        initVerifyCamera();
+
+        const form = document.getElementById("examVerifyForm");
+        if (form) {
+            form.addEventListener("submit", function() {
+                if (verifyStream) {
+                    verifyStream.getTracks().forEach(t => t.stop());
+                }
+                if (FULLSCREEN_REQUIRED && document.documentElement.requestFullscreen) {
+                    try { document.documentElement.requestFullscreen(); } catch (e) {}
+                }
+            });
         }
     });
 </script>
