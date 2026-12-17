@@ -266,6 +266,7 @@ def assessments_dashboard():
     pending_hod_students = 0
     reviewable_student_ids = set()
     hod_teachers = []
+    pending_teacher_requests = []
     if is_hod or is_adm:
         all_hod_students = _get_hod_matched_students(db, current_user)
         pending_hod_students = sum(1 for u in all_hod_students if getattr(u, "hod_approval_status", "") == "pending")
@@ -286,6 +287,30 @@ def assessments_dashboard():
             hod_teachers = [t for t in raw_teachers if _user_year_scope(t) == year_scope]
         else:
             hod_teachers = raw_teachers
+
+        pend_t_docs = list(db.users.find({
+            "faculty_requested_post": "teacher",
+            "faculty_request_status": "pending",
+            "role": {"$nin": ["admin", "hod", "teacher"]},
+            "is_admin": {"$ne": True},
+            "is_hod": {"$ne": True},
+            "is_teacher": {"$ne": True},
+        }).sort("updated_at", -1))
+        all_pend_teachers = [User(d) for d in pend_t_docs]
+        if is_adm:
+            pending_teacher_requests = all_pend_teachers
+        else:
+            h_col = (getattr(current_user, "hod_college", "") or getattr(current_user, "college", "") or "").strip().lower()
+            h_dept = (getattr(current_user, "hod_department", "") or getattr(current_user, "branch", "") or "").strip().lower()
+            for pt in all_pend_teachers:
+                t_col = (getattr(pt, "hod_college", "") or getattr(pt, "college", "") or "").strip().lower()
+                t_dept = (getattr(pt, "hod_department", "") or getattr(pt, "branch", "") or "").strip().lower()
+                t_yr = _user_year_scope(pt)
+                col_ok = (not h_col) or (t_col in (h_col, "all", ""))
+                dept_ok = (not h_dept) or (h_dept == "all") or (t_dept in (h_dept, "all", ""))
+                yr_ok = (year_scope == "all") or (t_yr in (year_scope, "all"))
+                if col_ok and dept_ok and yr_ok:
+                    pending_teacher_requests.append(pt)
 
     branch_seen = {}
     for stu in (all_workspace_students + all_hod_students):
@@ -340,6 +365,7 @@ def assessments_dashboard():
         workspace_students_total=len(all_workspace_students),
         reviewable_student_ids=reviewable_student_ids,
         hod_teachers=hod_teachers,
+        pending_teacher_requests=pending_teacher_requests,
         college_hods=college_hods,
         pending_hod_requests=pending_hod_requests,
         year_scope=year_scope,
@@ -2230,6 +2256,82 @@ def download_questions_import_template():
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=skillrock_questions_template.xlsx"},
     )
+
+
+@teacher_bp.route("/hod/teacher-decision/<user_id>", methods=["POST"])
+@login_required
+def hod_teacher_decision(user_id):
+    """One-click Approve / Reject for registered Teacher requests in the HOD's scope."""
+    if not (getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
+        abort(403)
+
+    target = User.get_by_id(user_id)
+    if not target:
+        flash("Teacher applicant not found.", "warning")
+        return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))
+
+    decision = request.form.get("decision", "").strip().lower()
+    hod_scope = _user_year_scope(current_user)
+    if decision == "approve":
+        if target.is_admin or target.is_hod:
+            flash("Cannot modify an Admin or HOD account.", "warning")
+            return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))
+
+        req_yr = request.form.get("assigned_year", "").strip()
+        target_year = hod_scope if hod_scope != "all" else normalize_assigned_year(
+            req_yr or getattr(target, "assigned_year", "all") or "all", default="all"
+        )
+        title = request.form.get("teacher_title", "").strip() or "Faculty Teacher"
+        t_branch = getattr(target, "hod_department", "") or getattr(target, "branch", "") or getattr(current_user, "hod_department", "") or "CSE"
+        t_college = getattr(target, "hod_college", "") or getattr(target, "college", "") or getattr(current_user, "hod_college", "") or "All"
+
+        target.role = "teacher"
+        target._data["is_teacher"] = True
+        target._data["is_hod"] = False
+        target._data["teacher_title"] = title
+        target.assigned_year = target_year
+        target._data["assigned_year"] = target_year
+        target.faculty_requested_post = "teacher"
+        target.faculty_request_status = "approved"
+        target.save()
+
+        db = get_db()
+        now = datetime.now(timezone.utc)
+        db.authorized_teachers.update_one(
+            {"email": target.email},
+            {"$set": {
+                "email": target.email,
+                "title": title,
+                "is_hod": False,
+                "hod_department": t_branch,
+                "hod_college": t_college,
+                "assigned_year": target_year,
+                "appointed_by": getattr(current_user, "email", "hod"),
+                "updated_at": now,
+            }, "$setOnInsert": {"created_at": now}},
+            upsert=True,
+        )
+        User.invalidate_auth_teachers_cache()
+
+        from models.mongo import Notification
+        Notification({
+            "recipient_id": str(target.id),
+            "sender_id": str(current_user.id),
+            "type": "system",
+            "title": "Teacher Access Approved",
+            "message": f"Your HOD approved your Teacher account for {t_college} • {t_branch}. You can now open Teacher Workspace!",
+            "link": "/teacher/assessments",
+        }).save()
+
+        yr_lbl = "All Years" if target_year == "all" else f"Year {target_year}"
+        flash(f"✅ Approved {target.name} ({target.email}) as Teacher ({yr_lbl})!", "success")
+    elif decision == "reject":
+        target.faculty_request_status = "rejected"
+        target._data["is_teacher"] = False
+        target.save()
+        flash(f"Declined Teacher request for {target.email}.", "info")
+
+    return redirect(url_for("teacher.assessments_dashboard", tab="teachers"))
 
 
 @teacher_bp.route("/hod/teachers/create", methods=["POST"])

@@ -136,6 +136,9 @@
            style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; {% if active_tab == 'teachers' %}background: #38BDF8; color: #0F172A;{% else %}color: #94A3B8; background: rgba(255,255,255,0.04);{% endif %}">
             <i data-lucide="user-plus" style="width: 16px; height: 16px;"></i>
             <span>Faculty &amp; Teachers (HOD)</span>
+            {% if pending_teacher_requests and pending_teacher_requests|length > 0 %}
+            <span style="background: #EF4444; color: #FFFFFF; font-size: 0.7rem; font-weight: 800; padding: 1px 6px; border-radius: 9999px;">{{ pending_teacher_requests|length }}</span>
+            {% endif %}
         </a>
         {% endif %}
         {% if current_user.is_director or current_user.is_admin %}
@@ -859,6 +862,65 @@
                     Appoint or create a Teacher account scoped to your assigned Year. The appointed Teacher receives immediate Teacher Workspace access.
                 </div>
             </div>
+        </div>
+
+        <div style="margin-bottom: 22px; background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 12px; padding: 16px;">
+            <div style="font-size: 0.95rem; font-weight: 800; color: #10B981; margin-bottom: 10px;">
+                ⏳ Pending Teacher Registrations ({{ pending_teacher_requests|length if pending_teacher_requests else 0 }})
+            </div>
+            {% if pending_teacher_requests %}
+            <div style="overflow-x: auto;">
+                <table class="table" style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+                    <thead>
+                        <tr style="border-bottom: 1px solid rgba(255,255,255,0.08); color: #94A3B8; text-align: left;">
+                            <th style="padding: 8px;">Teacher Name &amp; Email</th>
+                            <th style="padding: 8px;">College &amp; Branch</th>
+                            <th style="padding: 8px;">Year Scope</th>
+                            <th style="padding: 8px; text-align: right;">One-Click Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pt in pending_teacher_requests %}
+                        <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                            <td style="padding: 8px;">
+                                <div style="font-weight: 700; color: #FFFFFF;">{{ pt.name or 'Teacher Applicant' }}</div>
+                                <div style="font-size: 0.74rem; color: #94A3B8; font-family: monospace;">{{ pt.email }}</div>
+                            </td>
+                            <td style="padding: 8px; color: #CBD5E1;">
+                                {{ pt.hod_college or pt.college or 'All' }} &bull;
+                                <span style="color: #38BDF8; font-weight: 700;">{{ pt.hod_department or pt.branch or 'CSE' }}</span>
+                            </td>
+                            <td style="padding: 8px;" colspan="2">
+                                <form method="POST" action="{{ url_for('teacher.hod_teacher_decision', user_id=pt.id) }}" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+                                    {% if year_scope and year_scope != 'all' %}
+                                    <input type="hidden" name="assigned_year" value="{{ year_scope }}">
+                                    <span style="background: rgba(56,189,248,0.15); color: #38BDF8; padding: 4px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 700;">Year {{ year_scope }}</span>
+                                    {% else %}
+                                    <select name="assigned_year" class="form-control" style="border-radius: 6px; padding: 5px 8px; font-size: 0.8rem; width: auto;">
+                                        {% set cur_ty = pt.assigned_year or 'all' %}
+                                        <option value="all" {% if cur_ty == 'all' %}selected{% endif %}>All Years</option>
+                                        <option value="1" {% if cur_ty == '1' %}selected{% endif %}>1st Year</option>
+                                        <option value="2" {% if cur_ty == '2' %}selected{% endif %}>2nd Year</option>
+                                        <option value="3" {% if cur_ty == '3' %}selected{% endif %}>3rd Year</option>
+                                        <option value="4" {% if cur_ty == '4' %}selected{% endif %}>4th Year</option>
+                                    </select>
+                                    {% endif %}
+                                    <button type="submit" name="decision" value="approve" class="btn btn-sm" style="background: #10B981; color: #0F172A; font-weight: 800; border: none; border-radius: 8px; padding: 6px 12px;">
+                                        ✅ Approve Teacher
+                                    </button>
+                                    <button type="submit" name="decision" value="reject" class="btn btn-sm" style="background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); border-radius: 8px; padding: 6px 10px;">
+                                        ✕ Reject
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div style="font-size: 0.82rem; color: #94A3B8;">No pending Teacher registrations right now. When a Teacher registers via Teacher / HOD / Director Login, you will get a notification and can approve them here.</div>
+            {% endif %}
         </div>
 
         <form method="POST" action="{{ url_for('teacher.hod_create_teacher') }}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: flex-end; background: rgba(0,0,0,0.22); padding: 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.06); margin-bottom: 24px;">

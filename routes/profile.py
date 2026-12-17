@@ -287,6 +287,35 @@ def faculty_setup():
             flash(f"🎓 HOD registration submitted for {college} ({branch})! Your College Director can now approve you directly from Director Desk.", "success")
             return redirect(url_for("profile.faculty_setup", post="hod"))
 
+        if post_choice == "teacher" and not getattr(current_user, "is_teacher", False) and not getattr(current_user, "is_hod", False) and not getattr(current_user, "is_admin", False):
+            from models.mongo import get_db, Notification, normalize_assigned_year as _norm_yr
+            current_user.faculty_request_status = "pending"
+            current_user.save()
+            db_inst = get_db()
+            yr_lbl = "All Years" if assigned_year == "all" else f"Year {assigned_year}"
+            # Notify matching HOD(s) in the same college & branch (and matching year scope)
+            hod_candidates = list(db_inst.users.find({"$or": [{"role": "hod"}, {"is_hod": True}]}))
+            notified_ids = set()
+            for hd in hod_candidates:
+                h_col = str(hd.get("hod_college") or hd.get("college") or "").strip().lower()
+                h_dept = str(hd.get("hod_department") or hd.get("branch") or "").strip().lower()
+                h_yr = _norm_yr(hd.get("assigned_year"), default="all")
+                col_ok = (not h_col) or (h_col in (college.lower(), "all"))
+                dept_ok = (not h_dept) or (h_dept in (branch.lower(), "all"))
+                yr_ok = (h_yr == "all") or (assigned_year == "all") or (h_yr == assigned_year)
+                if col_ok and dept_ok and yr_ok and str(hd["_id"]) not in notified_ids:
+                    notified_ids.add(str(hd["_id"]))
+                    Notification({
+                        "recipient_id": str(hd["_id"]),
+                        "sender_id": str(current_user.id),
+                        "type": "system",
+                        "title": "New Teacher Approval Request",
+                        "message": f"{current_user.name} ({current_user.email}) registered as Teacher for {college} • {branch} ({yr_lbl}).",
+                        "link": "/teacher/assessments?tab=teachers",
+                    }).save()
+            flash(f"👨‍🏫 Teacher registration submitted for {college} ({branch})! Your HOD has been notified for one-click approval.", "success")
+            return redirect(url_for("profile.faculty_setup", post="teacher"))
+
         current_user.save()
 
         if getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False):

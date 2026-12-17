@@ -44,6 +44,16 @@
                 ❌ Your HOD request was declined by your Director. Update your details below to resubmit.
             </div>
             {% endif %}
+        {% elif post_choice == 'teacher' and not user.is_teacher %}
+            {% if user.faculty_request_status == 'pending' %}
+            <div style="background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); color: #38BDF8; border-radius: 8px; padding: 10px 14px; font-size: 0.84rem; font-weight: 700; margin-bottom: 16px;">
+                ⏳ Your Teacher registration for <strong>{{ user.hod_college or user.college }}</strong> ({{ user.hod_department or user.branch }}) is awaiting your HOD's approval.
+            </div>
+            {% elif user.faculty_request_status == 'rejected' %}
+            <div style="background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #EF4444; border-radius: 8px; padding: 10px 14px; font-size: 0.84rem; font-weight: 700; margin-bottom: 16px;">
+                ❌ Your Teacher request was declined by your HOD. Update your details below to resubmit.
+            </div>
+            {% endif %}
         {% endif %}
 
         {% set known_colleges = [

@@ -490,6 +490,44 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.assertEqual(approved_hod2.effective_year_scope, "2")
         self.assertEqual(approved_hod2.faculty_request_status, "approved")
 
+        # 7. Registered Teacher notifies matching HOD and appears on Faculty & Teachers (HOD) tab for one-click approval
+        self.client.get("/logout")
+        self.client.post("/faculty-login", data={
+            "post_choice": "teacher",
+            "email": "teacher.it.yr2@college.edu",
+            "password": "TeachPass123!",
+            "name": "Prof. IT Teacher",
+        }, follow_redirects=False)
+        self.client.post("/profile/faculty-setup", data={
+            "post_choice": "teacher",
+            "name": "Prof. IT Teacher",
+            "college": "LNCT (Lakshmi Narain College of Technology)",
+            "branch": "IT",
+            "assigned_year": "2",
+        }, follow_redirects=False)
+
+        pending_teacher = User.get_by_email("teacher.it.yr2@college.edu")
+        self.assertEqual(pending_teacher.faculty_request_status, "pending")
+        self.assertFalse(pending_teacher.is_teacher)
+
+        hod_notifs = list(self.db.notifications.find({"recipient_id": str(approved_hod2.id)}))
+        self.assertTrue(any("/teacher/assessments?tab=teachers" in n.get("link", "") for n in hod_notifs))
+
+        self._login_session(approved_hod2)
+        t_tab = self.client.get("/teacher/assessments?tab=teachers")
+        self.assertIn(b"teacher.it.yr2@college.edu", t_tab.data)
+        self.assertIn(b"Approve Teacher", t_tab.data)
+
+        t_dec = self.client.post(f"/teacher/hod/teacher-decision/{pending_teacher.id}", data={
+            "decision": "approve",
+        }, follow_redirects=False)
+        self.assertEqual(t_dec.status_code, 302)
+        approved_teacher = User.get_by_id(pending_teacher.id)
+        self.assertTrue(approved_teacher.is_teacher)
+        self.assertEqual(approved_teacher.role, "teacher")
+        self.assertEqual(approved_teacher.effective_year_scope, "2")
+        self.assertEqual(approved_teacher.faculty_request_status, "approved")
+
 
 if __name__ == "__main__":
     unittest.main()
