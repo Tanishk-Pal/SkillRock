@@ -37,8 +37,8 @@ def _require_teacher_or_admin():
     if not current_user.is_authenticated:
         flash("Please log in with teacher, HOD, or administrator credentials to access this area.", "warning")
         abort(401)
-    if not (getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False)):
-        flash("Access Denied: Teacher, HOD, or Administrator privileges required.", "danger")
+    if not (getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_director", False) or getattr(current_user, "is_admin", False)):
+        flash("Access Denied: Teacher, HOD, Director, or Administrator privileges required.", "danger")
         abort(403)
 
 
@@ -294,6 +294,20 @@ def assessments_dashboard():
             branch_seen[b_raw.lower()] = b_raw
     available_branches = sorted(branch_seen.values(), key=lambda x: x.lower())
 
+    # Director Desk: HODs in Director's college
+    college_hods = []
+    if getattr(current_user, "is_director", False) or is_adm:
+        hod_q = {"$or": [{"role": "hod"}, {"is_hod": True}]}
+        all_hod_users = [User(d) for d in db.users.find(hod_q).sort("created_at", -1)]
+        if is_adm:
+            college_hods = all_hod_users
+        else:
+            d_col = (getattr(current_user, "director_college", "") or getattr(current_user, "college", "") or "").strip().lower()
+            college_hods = [
+                h for h in all_hod_users
+                if not d_col or (getattr(h, "hod_college", "") or getattr(h, "college", "") or "").strip().lower() in (d_col, "all", "")
+            ]
+
     return render_template(
         "teacher/dashboard.html",
         tests=all_tests,
@@ -313,6 +327,7 @@ def assessments_dashboard():
         workspace_students_total=len(all_workspace_students),
         reviewable_student_ids=reviewable_student_ids,
         hod_teachers=hod_teachers,
+        college_hods=college_hods,
         year_scope=year_scope,
         assigned_year=year_scope,
         assigned_year_label="All Years" if year_scope == "all" else f"Year {year_scope}",
@@ -323,6 +338,86 @@ def assessments_dashboard():
         filter_q=filter_q,
         available_branches=available_branches,
     )
+
+
+@teacher_bp.route("/director/appoint-hod", methods=["POST"])
+@login_required
+def director_appoint_hod():
+    """Allows an approved College Director (or Admin) to appoint HODs for any Branch and Year."""
+    if not (getattr(current_user, "is_director", False) or getattr(current_user, "is_admin", False)):
+        flash("Access Denied: Director or Administrator privileges required.", "danger")
+        abort(403)
+
+    email = request.form.get("email", "").strip().lower()
+    branch = request.form.get("hod_department", "CSE").strip() or "CSE"
+    target_year = normalize_assigned_year(request.form.get("assigned_year", "all"), default="all")
+    d_college = (
+        request.form.get("hod_college", "").strip()
+        or getattr(current_user, "director_college", "")
+        or getattr(current_user, "college", "")
+        or "All"
+    )
+    if not email or "@" not in email:
+        flash("Please provide a valid HOD email address.", "danger")
+        return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
+
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    title = request.form.get("teacher_title", "").strip() or f"HOD ({branch})"
+
+    db.authorized_teachers.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "title": title,
+            "is_hod": True,
+            "hod_department": branch,
+            "hod_college": d_college,
+            "assigned_year": target_year,
+            "appointed_by": getattr(current_user, "email", "director"),
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    User.invalidate_auth_teachers_cache()
+
+    existing = User.get_by_email(email)
+    if existing:
+        if existing.role != "admin":
+            existing.role = "hod"
+        existing._data["is_hod"] = True
+        existing._data["is_teacher"] = True
+        existing._data["teacher_title"] = title
+        existing.hod_department = branch
+        existing.branch = branch
+        existing.hod_college = d_college
+        existing.college = existing.college or d_college
+        existing.assigned_year = target_year
+        existing._data["assigned_year"] = target_year
+        existing.faculty_profile_completed = True
+        existing.save()
+
+    yr_lbl = "All Years" if target_year == "all" else f"Year {target_year}"
+    flash(f"🎓 Appointed {email} as HOD for {d_college} • {branch} ({yr_lbl})!", "success")
+    return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
+
+
+@teacher_bp.route("/director/remove-hod/<user_id>", methods=["POST"])
+@login_required
+def director_remove_hod(user_id):
+    """Allows a Director (or Admin) to revoke HOD privileges in their college."""
+    if not (getattr(current_user, "is_director", False) or getattr(current_user, "is_admin", False)):
+        abort(403)
+    target = User.get_by_id(user_id)
+    if target and not target.is_admin:
+        target._data["is_hod"] = False
+        if target.role == "hod":
+            target.role = "teacher" if target._data.get("is_teacher") else "student"
+        target.save()
+        get_db().authorized_teachers.update_one({"email": target.email}, {"$set": {"is_hod": False}})
+        User.invalidate_auth_teachers_cache()
+        flash(f"Revoked HOD role for {target.email}.", "info")
+    return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
 
 
 def _canon_branch(val):

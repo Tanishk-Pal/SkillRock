@@ -506,6 +506,9 @@ class User(UserMixin):
         self.hod_college = self._data.get("hod_college", "") or ""
         self.hod_reviewed_at = self._data.get("hod_reviewed_at")
         self.hod_rejection_reason = self._data.get("hod_rejection_reason", "") or ""
+        self.director_college = self._data.get("director_college", "") or ""
+        self.director_approval_status = self._data.get("director_approval_status", "not_submitted") or "not_submitted"
+        self.faculty_profile_completed = bool(self._data.get("faculty_profile_completed", False))
         self.bio = self._data.get("bio", "")
         self.avatar_seed = self._data.get("avatar_seed", "")
         try:
@@ -545,6 +548,14 @@ class User(UserMixin):
     @property
     def is_hod(self):
         return self.role == "hod" or bool(self._data.get("is_hod", False))
+
+    @property
+    def is_director(self):
+        return self.role == "director" or bool(self._data.get("is_director", False))
+
+    @property
+    def can_manage_courses(self):
+        return self.is_admin or self.is_teacher or self.is_hod or self.is_director
 
     @property
     def effective_year_scope(self):
@@ -850,6 +861,10 @@ class User(UserMixin):
         self._data["hod_approval_status"] = self.hod_approval_status
         self._data["hod_department"] = self.hod_department
         self._data["hod_college"] = self.hod_college
+        self._data["is_director"] = bool(self.role == "director" or self._data.get("is_director", False))
+        self._data["director_college"] = self.director_college
+        self._data["director_approval_status"] = self.director_approval_status
+        self._data["faculty_profile_completed"] = self.faculty_profile_completed
         self._data["hod_reviewed_at"] = self.hod_reviewed_at
         self._data["hod_rejection_reason"] = self.hod_rejection_reason
         self._data["bio"] = self.bio

@@ -813,7 +813,7 @@
 
                             {% endif %}
 
-                            {% if current_user.is_teacher or current_user.is_hod or current_user.is_admin %}
+                            {% if current_user.is_teacher or current_user.is_hod or current_user.is_director or current_user.is_admin %}
 
                             <a href="{{ url_for('teacher.assessments_dashboard') }}" class="pw-dropdown-item" role="menuitem" style="color: #A5B4FC;">
 
@@ -886,10 +886,16 @@
                             <a href="{{ url_for('challenge.catalog') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #FBBF24;">Monthly Challenge</a>
                             <a href="{{ url_for('test_series.landing') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start;">Test Series</a>
                             <a href="{{ url_for('ai.ski_hub') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #F472B6;">Ski Assistant</a>
+                            <a href="{{ url_for('auth.faculty_login') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #10B981;">Teacher / HOD / Director Login</a>
                         </div>
                     </div>
 
-                    <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-sm" style="background: #5B46F6; border: none; padding: 7px 18px; border-radius: 9999px; font-weight: 700;">
+                    <a href="{{ url_for('auth.faculty_login') }}" class="btn btn-secondary btn-sm" style="border-color: rgba(16, 185, 129, 0.45); color: #10B981; padding: 7px 14px; border-radius: 8px; font-weight: 700;">
+                        <i data-lucide="graduation-cap" style="width: 14px; height: 14px;"></i>
+                        <span>Teacher / HOD Login</span>
+                    </a>
+
+                    <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-sm" style="background: #5B46F6; border: none; padding: 7px 18px; border-radius: 8px; font-weight: 700;">
 
                         <i data-lucide="log-in" style="width: 14px; height: 14px;"></i>
 
@@ -957,7 +963,7 @@
 
                 </a>
 
-                {% if current_user.is_authenticated and (current_user.is_teacher or current_user.is_hod or current_user.is_admin) %}
+                {% if current_user.is_authenticated and (current_user.is_teacher or current_user.is_hod or current_user.is_director or current_user.is_admin) %}
                 <a href="{{ url_for('teacher.assessments_dashboard') }}"
                    class="pw-nav-item {% if request.endpoint and 'teacher.' in request.endpoint %}active{% endif %}">
                     <i data-lucide="graduation-cap" style="color: #A5B4FC;"></i>

@@ -234,6 +234,64 @@ def academic_setup():
     return render_template("academic_setup.html", user=current_user, next_url=next_url)
 
 
+@profile_bp.route("/profile/faculty-setup", methods=["GET", "POST"])
+@login_required
+def faculty_setup():
+    """Post-login onboarding for Teachers, HODs, and College Directors (College, Branch, Year)."""
+    from models.mongo import normalize_assigned_year
+    post_choice = (request.form.get("post_choice") or request.args.get("post") or "").strip().lower()
+    if post_choice not in ("teacher", "hod", "director"):
+        if getattr(current_user, "is_director", False) or current_user.director_approval_status in ("pending", "approved"):
+            post_choice = "director"
+        elif getattr(current_user, "is_hod", False):
+            post_choice = "hod"
+        else:
+            post_choice = "teacher"
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip() or current_user.name
+        college_sel = request.form.get("college", "").strip()
+        custom_college = request.form.get("custom_college", "").strip()
+        college = custom_college if college_sel == "Other" else college_sel
+        branch = request.form.get("branch", "CSE").strip() or "CSE"
+        assigned_year = normalize_assigned_year(request.form.get("assigned_year", "all"), default="all")
+
+        if not name or not college:
+            flash("Please enter your Name and select your College.", "warning")
+            return render_template("faculty_setup.html", user=current_user, post_choice=post_choice)
+
+        current_user.name = name
+        current_user.college = college
+        current_user.faculty_profile_completed = True
+
+        if post_choice == "director":
+            current_user.director_college = college
+            if not getattr(current_user, "is_director", False):
+                current_user.director_approval_status = "pending"
+                current_user.save()
+                flash(f"🏛️ Director request for '{college}' submitted! Once SkillRock Admin approves you, you can appoint HODs for any Branch and Year.", "success")
+                return redirect(url_for("profile.faculty_setup", post="director"))
+            current_user.save()
+            flash(f"✅ Director profile updated for {college}.", "success")
+            return redirect(url_for("teacher.assessments_dashboard", tab="director_hods"))
+
+        current_user.branch = branch
+        current_user.hod_department = branch
+        current_user.hod_college = college
+        current_user.assigned_year = assigned_year
+        current_user.year = "All Years" if assigned_year == "all" else f"Year {assigned_year}"
+        current_user.save()
+
+        if getattr(current_user, "is_teacher", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_admin", False):
+            flash(f"✅ Faculty profile saved ({college} • {branch} • {'All Years' if assigned_year == 'all' else 'Year ' + assigned_year}).", "success")
+            return redirect(url_for("teacher.assessments_dashboard"))
+
+        flash(f"✅ Details saved for {college} ({branch}). Your HOD or Admin can grant Teacher/HOD access from Faculty Management.", "info")
+        return redirect(url_for("profile.profile"))
+
+    return render_template("faculty_setup.html", user=current_user, post_choice=post_choice)
+
+
 @profile_bp.route("/skills/quick-setup", methods=["POST"])
 @login_required
 def quick_setup_skills():

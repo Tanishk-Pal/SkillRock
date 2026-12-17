@@ -151,6 +151,12 @@
                 <span>Sign In</span>
             </a>
 
+            <!-- Teacher / HOD / Director Portal Login -->
+            <a href="{{ url_for('auth.faculty_login') }}" class="btn btn-secondary btn-lg" title="Teacher, HOD & Director Login" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 700; padding: 13px 20px; font-size: 1rem; border-color: rgba(16, 185, 129, 0.45); color: #10B981; border-radius: 10px;">
+                <i data-lucide="graduation-cap" style="width: 18px; height: 18px; color: #10B981;"></i>
+                <span>Teacher / HOD / Director Login</span>
+            </a>
+
             <!-- Explore Courses -->
             <a href="{{ url_for('learning.courses_list') }}" class="btn btn-secondary btn-lg" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 700; padding: 13px 22px; font-size: 1.02rem; border-radius: 12px;">
                 <i data-lucide="book-open" style="width: 18px; height: 18px;"></i>

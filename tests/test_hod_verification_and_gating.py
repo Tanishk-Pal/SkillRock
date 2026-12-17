@@ -19,8 +19,10 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         app.config["WTF_CSRF_ENABLED"] = False
         self.client = app.test_client()
         self.db = get_db()
-        for col in ["users", "academic_subjects", "college_assessments", "college_assessment_attempts"]:
+        for col in ["users", "authorized_teachers", "academic_subjects", "college_assessments", "college_assessment_attempts"]:
             self.db[col].delete_many({})
+        User._user_cache.clear()
+        User.invalidate_auth_teachers_cache()
 
         self.admin = User({
             "name": "Super Admin",
@@ -394,6 +396,62 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
 
         self._login_session(stu)
         self.assertEqual(self.client.get(f"/teacher/exam/{future_test.slug}", follow_redirects=False).status_code, 302)
+
+    def test_faculty_login_director_approval_and_branch_year_hod_appointment(self):
+        # 1. Landing page exposes Teacher / HOD / Director Login button
+        self.client.get("/logout")
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"/faculty-login", home.data)
+
+        # 2. Director signs up/in via /faculty-login -> redirected to /profile/faculty-setup?post=director
+        fl_resp = self.client.post("/faculty-login", data={
+            "post_choice": "director",
+            "email": "director.lnct@college.edu",
+            "password": "DirPass123!",
+            "name": "Dr. Director LNCT",
+        }, follow_redirects=False)
+        self.assertEqual(fl_resp.status_code, 302)
+        self.assertIn("/profile/faculty-setup", fl_resp.location)
+
+        # 3. Director selects LNCT college -> status becomes pending
+        fs_resp = self.client.post("/profile/faculty-setup", data={
+            "post_choice": "director",
+            "name": "Dr. Director LNCT",
+            "college": "LNCT (Lakshmi Narain College of Technology)",
+        }, follow_redirects=False)
+        self.assertEqual(fs_resp.status_code, 302)
+
+        dir_user = User.get_by_email("director.lnct@college.edu")
+        self.assertEqual(dir_user.director_approval_status, "pending")
+        self.assertEqual(dir_user.director_college, "LNCT (Lakshmi Narain College of Technology)")
+        self.assertFalse(dir_user.is_director)
+
+        # 4. Admin approves Director in /admin/directors/<id>/decision
+        self._login_session(self.admin)
+        adm_resp = self.client.post(f"/admin/directors/{dir_user.id}/decision", data={"decision": "approve"}, follow_redirects=False)
+        self.assertEqual(adm_resp.status_code, 302)
+        dir_approved = User.get_by_id(dir_user.id)
+        self.assertTrue(dir_approved.is_director)
+        self.assertEqual(dir_approved.director_approval_status, "approved")
+
+        # 5. Approved Director opens Director Desk and appoints HOD for CSE Year 1
+        self._login_session(dir_approved)
+        desk = self.client.get("/teacher/assessments?tab=director_hods")
+        self.assertEqual(desk.status_code, 200)
+        self.assertIn(b"Director Desk", desk.data)
+
+        app_resp = self.client.post("/teacher/director/appoint-hod", data={
+            "email": "hod@skillrock.test",
+            "hod_department": "CSE",
+            "assigned_year": "1",
+        }, follow_redirects=False)
+        self.assertEqual(app_resp.status_code, 302)
+        hod_user = User.get_by_email("hod@skillrock.test")
+        self.assertTrue(hod_user.is_hod)
+        self.assertEqual(hod_user.hod_department, "CSE")
+        self.assertEqual(hod_user.hod_college, "LNCT (Lakshmi Narain College of Technology)")
+        self.assertEqual(hod_user.effective_year_scope, "1")
 
 
 if __name__ == "__main__":

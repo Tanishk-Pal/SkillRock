@@ -535,3 +535,63 @@ def logout():
     logout_user()
     flash("You have been signed out.", "info")
     return redirect(url_for("index"))
+
+
+@auth_bp.route("/faculty-login", methods=["GET", "POST"])
+def faculty_login():
+    """Dedicated Teacher, HOD & Director login/onboarding portal."""
+    if current_user.is_authenticated:
+        if getattr(current_user, "is_admin", False) or getattr(current_user, "is_director", False) or getattr(current_user, "is_hod", False) or getattr(current_user, "is_teacher", False):
+            if not getattr(current_user, "faculty_profile_completed", False) and not getattr(current_user, "is_admin", False):
+                return redirect(url_for("profile.faculty_setup"))
+            return redirect(url_for("teacher.assessments_dashboard"))
+        return redirect(url_for("profile.faculty_setup"))
+
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        name = request.form.get("name", "").strip()
+        post_choice = request.form.get("post_choice", "teacher").strip().lower()
+        if post_choice not in ("teacher", "hod", "director"):
+            post_choice = "teacher"
+
+        if not email or not password:
+            flash("Please enter both email and password.", "danger")
+            return render_template("faculty_login.html", email=email, name=name, post_choice=post_choice)
+
+        user = User.get_by_email(email)
+        if user:
+            if not user.check_password(password):
+                if not user.password_hash and user.google_id:
+                    flash("This email is registered via Google. Click 'Continue with Google' below.", "info")
+                    return render_template("faculty_login.html", email=email, name=name, post_choice=post_choice)
+                flash("Incorrect password. Please try again.", "danger")
+                return render_template("faculty_login.html", email=email, name=name, post_choice=post_choice)
+            if getattr(user, "is_banned", False):
+                flash("Your account has been suspended.", "danger")
+                return render_template("faculty_login.html", email=email, name=name, post_choice=post_choice)
+        else:
+            display_name = name or email.split("@")[0].replace(".", " ").title()
+            user = User({
+                "name": display_name,
+                "email": email,
+                "role": "student",
+                "interests": ["python"],
+                "avatar_seed": display_name,
+                "xp": 50,
+            })
+            user.set_password(password)
+            user.save()
+
+        login_user(user, remember=True)
+        # Ask College, Branch, and Year if Director request or incomplete faculty profile
+        if post_choice == "director" and not getattr(user, "is_director", False):
+            return redirect(url_for("profile.faculty_setup", post="director"))
+        if not getattr(user, "faculty_profile_completed", False) and not getattr(user, "is_admin", False):
+            return redirect(url_for("profile.faculty_setup", post=post_choice))
+        if getattr(user, "is_teacher", False) or getattr(user, "is_hod", False) or getattr(user, "is_director", False) or getattr(user, "is_admin", False):
+            return redirect(url_for("teacher.assessments_dashboard"))
+        return redirect(url_for("profile.faculty_setup", post=post_choice))
+
+    post_arg = request.args.get("post", "teacher").strip().lower()
+    return render_template("faculty_login.html", post_choice=post_arg)

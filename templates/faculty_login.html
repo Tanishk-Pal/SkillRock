@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Teacher / HOD / Director Login — SkillRock{% endblock %}
+
+{% block content %}
+<div style="max-width: 480px; margin: 28px auto;">
+    <div class="card" style="padding: 28px; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
+            <div style="width: 44px; height: 44px; border-radius: 10px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); display: flex; align-items: center; justify-content: center; color: #10B981; font-size: 1.35rem;">
+                🎓
+            </div>
+            <div>
+                <h1 style="font-size: 1.35rem; font-weight: 800; margin: 0;">Faculty, HOD &amp; Director Portal</h1>
+                <p style="font-size: 0.84rem; color: var(--text-secondary); margin: 2px 0 0;">
+                    Sign in to access Teacher Workspace, HOD Approvals, or Director Desk.
+                </p>
+            </div>
+        </div>
+
+        <form method="POST" action="{{ url_for('auth.faculty_login') }}" style="display: flex; flex-direction: column; gap: 14px;">
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
+                    Select Your Role / Post *
+                </label>
+                <select name="post_choice" required class="form-control" style="width: 100%; padding: 10px 12px; border-radius: 8px;">
+                    <option value="teacher" {% if post_choice == 'teacher' %}selected{% endif %}>👨‍🏫 Teacher / Faculty</option>
+                    <option value="hod" {% if post_choice == 'hod' %}selected{% endif %}>🎓 HOD (Head of Department)</option>
+                    <option value="director" {% if post_choice == 'director' %}selected{% endif %}>🏛️ College Director</option>
+                </select>
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
+                    Official Email Address *
+                </label>
+                <input type="email" name="email" required value="{{ email or '' }}" placeholder="e.g. faculty@college.edu or gmail.com"
+                       class="form-control" style="width: 100%; padding: 10px 12px; border-radius: 8px;">
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
+                    Password *
+                </label>
+                <input type="password" name="password" required placeholder="Enter password (or set one if new)"
+                       class="form-control" style="width: 100%; padding: 10px 12px; border-radius: 8px;">
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">
+                    Full Name (For New Accounts)
+                </label>
+                <input type="text" name="name" value="{{ name or '' }}" placeholder="e.g. Prof. R. K. Sharma"
+                       class="form-control" style="width: 100%; padding: 10px 12px; border-radius: 8px;">
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%; padding: 11px; font-weight: 800; background: linear-gradient(135deg, #10B981, #059669); color: #FFFFFF; border: none; border-radius: 8px;">
+                Sign In to Faculty / HOD / Director Portal
+            </button>
+        </form>
+
+        <div style="text-align: center; margin: 16px 0; font-size: 0.8rem; color: var(--text-muted);">OR</div>
+
+        <a href="{{ url_for('auth.google_login', next=url_for('profile.faculty_setup')) }}" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; font-weight: 700; border-radius: 8px;">
+            <span>Continue with Google (Faculty / HOD / Director)</span>
+        </a>
+
+        <div style="text-align: center; margin-top: 14px; font-size: 0.8rem; color: var(--text-secondary);">
+            Looking for Student Login? <a href="{{ url_for('auth.login') }}" style="color: var(--primary-action); font-weight: 700;">Student Sign In &rarr;</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

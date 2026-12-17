@@ -2677,15 +2677,54 @@ def teachers_list():
     if prefill_user and not prefill_email:
         prefill_email = prefill_user.email
 
+    director_docs = list(db.users.find({
+        "$or": [{"director_approval_status": {"$in": ["pending", "approved", "rejected"]}}, {"is_director": True}]
+    }).sort("updated_at", -1))
+    director_requests = [User(d) for d in director_docs]
+
     return render_template(
         "admin/teachers.html",
         teachers=teachers,
         authorized_list=authorized_list,
+        director_requests=director_requests,
         prefill_email=prefill_email,
         prefill_user_id=prefill_user_id,
         prefill_post_role=prefill_post_role,
         prefill_user=prefill_user,
     )
+
+
+@admin_bp.route("/directors/<user_id>/decision", methods=["POST"])
+def directors_decision(user_id):
+    """Approves or declines a College Director request."""
+    if not getattr(current_user, "is_admin", False):
+        flash("Access Denied: Super Administrator privileges required.", "danger")
+        return redirect(url_for("admin.teachers_list"))
+
+    target = User.get_by_id(user_id)
+    if not target:
+        flash("User not found.", "warning")
+        return redirect(url_for("admin.teachers_list"))
+
+    decision = request.form.get("decision", "").strip().lower()
+    if decision == "approve":
+        if target.role != "admin":
+            target.role = "director"
+        target._data["is_director"] = True
+        target._data["is_teacher"] = True
+        target.director_approval_status = "approved"
+        target.hod_college = target.director_college or target.college or target.hod_college
+        target._data["teacher_title"] = f"Director ({target.hod_college or 'College'})"
+        target.save()
+        flash(f"🏛️ Approved {target.name} as College Director for {target.hod_college or 'College'}!", "success")
+    elif decision == "reject":
+        target._data["is_director"] = False
+        if target.role == "director":
+            target.role = "student"
+        target.director_approval_status = "rejected"
+        target.save()
+        flash(f"Declined Director request for {target.name}.", "info")
+    return redirect(url_for("admin.teachers_list"))
 
 
 @admin_bp.route("/teachers/assign", methods=["POST"])

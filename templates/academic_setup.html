@@ -31,7 +31,15 @@
         </div>
         {% endif %}
 
-        {% set known_colleges = ['Bansal College Of Engineering', 'Bansal Institute Of Science & Technology'] %}
+        {% set known_colleges = [
+            'Bansal College Of Engineering',
+            'Bansal Institute Of Science & Technology',
+            'LNCT (Lakshmi Narain College of Technology)',
+            'Oriental Institute Of Science & Technology',
+            'TIT (Technocrats Institute of Technology)',
+            'SAGE University',
+            'UIT RGPV'
+        ] %}
         {% set is_other_college = user.college and (user.college not in known_colleges) %}
 
         <form method="POST" action="{{ url_for('profile.academic_setup') }}" style="display: flex; flex-direction: column; gap: 16px;">
@@ -51,8 +59,9 @@
                 </label>
                 <select name="college" id="collegeSelect" required onchange="toggleCustomCollege(this.value)" class="form-control" style="width: 100%; padding: 11px 14px; border-radius: 10px;">
                     <option value="">-- Select Your College --</option>
-                    <option value="Bansal College Of Engineering" {% if user.college == 'Bansal College Of Engineering' %}selected{% endif %}>Bansal College Of Engineering</option>
-                    <option value="Bansal Institute Of Science & Technology" {% if user.college == 'Bansal Institute Of Science & Technology' %}selected{% endif %}>Bansal Institute Of Science &amp; Technology</option>
+                    {% for col_name in known_colleges %}
+                    <option value="{{ col_name }}" {% if user.college == col_name %}selected{% endif %}>{{ col_name }}</option>
+                    {% endfor %}
                     <option value="Other" {% if is_other_college %}selected{% endif %}>Other College (Enter Name)</option>
                 </select>
                 <div id="customCollegeWrap" style="display: {{ 'block' if is_other_college else 'none' }}; margin-top: 8px;">

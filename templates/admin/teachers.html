@@ -121,6 +121,61 @@
         </form>
     </div>
 
+    <!-- College Director Requests & Approvals -->
+    <div class="admin-card">
+        <div class="admin-card-header" style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="font-weight: 700; font-size: 1rem; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="building-2" style="color: #10B981; width: 18px; height: 18px;"></i>
+                College Director Requests &amp; Approvals
+            </div>
+        </div>
+        <div class="admin-table-container">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Director Name</th>
+                        <th>Email</th>
+                        <th>College</th>
+                        <th>Status</th>
+                        <th style="text-align: right;">Decision</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in director_requests %}
+                    <tr>
+                        <td style="font-weight: 700; color: #FFFFFF;">{{ d.name or 'Director' }}</td>
+                        <td style="font-family: monospace; color: #E2E8F0;">{{ d.email }}</td>
+                        <td style="color: #CBD5E1;">{{ d.director_college or d.college or '—' }}</td>
+                        <td>
+                            {% if d.director_approval_status == 'approved' or d.is_director %}
+                            <span style="color: #10B981; font-weight: 700;">✅ Approved Director</span>
+                            {% elif d.director_approval_status == 'rejected' %}
+                            <span style="color: #EF4444; font-weight: 700;">❌ Declined</span>
+                            {% else %}
+                            <span style="color: #F59E0B; font-weight: 700;">⏳ Pending</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <div style="display: inline-flex; gap: 6px;">
+                                <form method="POST" action="{{ url_for('admin.directors_decision', user_id=d.id) }}" style="display: inline;">
+                                    <input type="hidden" name="decision" value="approve">
+                                    <button type="submit" class="admin-btn admin-btn-sm" style="background: rgba(16,185,129,0.18); color: #10B981; border: 1px solid rgba(16,185,129,0.35);">Approve</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.directors_decision', user_id=d.id) }}" style="display: inline;">
+                                    <input type="hidden" name="decision" value="reject">
+                                    <button type="submit" class="admin-btn admin-btn-sm" style="background: rgba(239,68,68,0.15); color: #EF4444; border: 1px solid rgba(239,68,68,0.35);">Reject</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #94A3B8;">No Director requests yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- Active Faculty Table -->
     <div class="admin-card">
         <div class="admin-card-header" style="display: flex; justify-content: space-between; align-items: center;">
