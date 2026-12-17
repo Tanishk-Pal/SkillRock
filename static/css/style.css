@@ -2827,8 +2827,64 @@ html[data-theme="light"] main [style*="background: rgba(5, 150, 105"],
 html[data-theme="light"] main [style*="background: rgba(16, 185, 129, 0.95)"],
 html[data-theme="light"] main [style*="background: rgba(220, 38, 38"],
 html[data-theme="light"] main [style*="background: rgba(37, 99, 235"],
-html[data-theme="light"] main [style*="background: rgba(0,0,0,0.65)"] {
+html[data-theme="light"] main [style*="background: rgba(0,0,0,0.65)"],
+html[data-theme="light"] main .learning-hero-card,
+html[data-theme="light"] main .learning-hero-card *,
+html[data-theme="light"] main .roadmap-hero-card,
+html[data-theme="light"] main .roadmap-hero-card *,
+html[data-theme="light"] main .test-series-hero,
+html[data-theme="light"] main .test-series-hero *,
+html[data-theme="light"] main .pw-live-header,
+html[data-theme="light"] main .pw-live-header *,
+html[data-theme="light"] main .pw-thumb-box,
+html[data-theme="light"] main .pw-thumb-box *,
+html[data-theme="light"] main [style*="rgba(30, 41, 59"],
+html[data-theme="light"] main [style*="rgba(30, 41, 59"] *,
+html[data-theme="light"] main [style*="rgba(30,41,59"],
+html[data-theme="light"] main [style*="rgba(30,41,59"] *,
+html[data-theme="light"] main [style*="rgba(10, 14, 26"],
+html[data-theme="light"] main [style*="rgba(10, 14, 26"] *,
+html[data-theme="light"] main [style*="rgba(10,14,26"],
+html[data-theme="light"] main [style*="rgba(10,14,26"] *,
+html[data-theme="light"] main [style*="background: #111827"],
+html[data-theme="light"] main [style*="background: #111827"] *,
+html[data-theme="light"] main [style*="background: #0B0F19"],
+html[data-theme="light"] main [style*="background: #0B0F19"] *,
+html[data-theme="light"] main [style*="background: #020617"],
+html[data-theme="light"] main [style*="background: #020617"] *,
+html[data-theme="light"] main [style*="linear-gradient(145deg, #0F172A"],
+html[data-theme="light"] main [style*="linear-gradient(145deg, #0F172A"] *,
+html[data-theme="light"] main [style*="linear-gradient(135deg, #312E81"],
+html[data-theme="light"] main [style*="linear-gradient(135deg, #312E81"] *,
+html[data-theme="light"] main [style*="radial-gradient("],
+html[data-theme="light"] main [style*="radial-gradient("] * {
   color: #FFFFFF !important;
+}
+
+/* Light-mode clean surfaces for Courses filter bar & category chips */
+html[data-theme="light"] main .course-filter-card {
+  background: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+}
+html[data-theme="light"] main .course-filter-card label,
+html[data-theme="light"] main .course-filter-card .form-label {
+  color: #334155 !important;
+}
+html[data-theme="light"] main .bubble-chip:not(.active):not(.challenge-pill) {
+  background: #F1F5F9 !important;
+  border-color: #CBD5E1 !important;
+  color: #1E293B !important;
+}
+html[data-theme="light"] main .bubble-chip:not(.active):not(.challenge-pill):hover {
+  background: #E0E7FF !important;
+  border-color: #6366F1 !important;
+  color: #312E81 !important;
+}
+html[data-theme="light"] main .bubble-chip.challenge-pill {
+  background: #FEF3C7 !important;
+  border-color: #F59E0B !important;
+  color: #92400E !important;
 }
 
 html[data-theme="light"] main [style*="background: rgba(245, 158, 11, 0.9"],
