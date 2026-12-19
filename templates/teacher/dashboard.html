@@ -125,6 +125,11 @@
             <i data-lucide="users" style="width: 16px; height: 16px;"></i>
             <span>Students ({{ workspace_students|length }})</span>
         </a>
+        <a href="{{ url_for('studyhub.teacher_dashboard') }}"
+           style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; color: #A5B4FC; background: rgba(99,102,241,0.14); border: 1px solid rgba(99,102,241,0.35);">
+            <i data-lucide="upload-cloud" style="width: 16px; height: 16px;"></i>
+            <span>Tanx StudyHub</span>
+        </a>
         {% if current_user.is_hod or current_user.is_admin %}
         <a href="{{ url_for('teacher.assessments_dashboard', tab='approvals') }}" 
            style="padding: 9px 18px; border-radius: 10px; font-weight: 700; font-size: 0.88rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; {% if active_tab == 'approvals' %}background: #10B981; color: #0F172A;{% else %}color: #94A3B8; background: rgba(255,255,255,0.04);{% endif %}">

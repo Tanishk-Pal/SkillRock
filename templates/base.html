@@ -963,6 +963,13 @@
 
                 </a>
 
+                <a href="{{ url_for('studyhub.library') }}"
+                   class="pw-nav-item {% if request.endpoint and 'studyhub.' in request.endpoint and request.endpoint != 'studyhub.teacher_dashboard' %}active{% endif %}">
+                    <i data-lucide="library" style="color: #818CF8;"></i>
+                    <span>Tanx StudyHub</span>
+                    <span class="pw-nav-badge" style="background: #6366F1; color: #FFFFFF;">NEW</span>
+                </a>
+
                 {% if current_user.is_authenticated and (current_user.is_teacher or current_user.is_hod or current_user.is_director or current_user.is_admin) %}
                 <a href="{{ url_for('teacher.assessments_dashboard') }}"
                    class="pw-nav-item {% if request.endpoint and 'teacher.' in request.endpoint %}active{% endif %}">

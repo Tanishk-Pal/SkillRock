@@ -1,0 +1,155 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Tanx Smart Storage Manager{% endblock %}
+
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+  <div>
+    <h1 style="font-size:1.55rem; font-weight:800; color:#FFF; margin:0;">Tanx Smart Storage Manager</h1>
+    <p style="font-size:0.84rem; color:#9CA3AF; margin:4px 0 0;">Shared storage pool, demand-weighted year allocations, teacher quotas, provider health &amp; reconciliation.</p>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <a href="{{ url_for('studyhub.admin_dashboard') }}" style="background:#1F293D; color:#E5E7EB; padding:8px 14px; border-radius:8px; text-decoration:none; font-weight:700; font-size:0.82rem;">&larr; StudyHub</a>
+    <form method="POST" action="{{ url_for('studyhub.admin_trigger_rebalance') }}" style="display:inline;">
+      <button type="submit" style="background:#6366F1; color:#FFF; border:none; padding:8px 14px; border-radius:8px; font-weight:700; cursor:pointer; font-size:0.82rem;">Rebalance Now</button>
+    </form>
+    <form method="POST" action="{{ url_for('studyhub.admin_trigger_reconcile') }}" style="display:inline;">
+      <button type="submit" style="background:#0EA5E9; color:#0F172A; border:none; padding:8px 14px; border-radius:8px; font-weight:800; cursor:pointer; font-size:0.82rem;">Run Reconciliation</button>
+    </form>
+    <form method="POST" action="{{ url_for('studyhub.admin_run_retention_cleanup') }}" style="display:inline;">
+      <button type="submit" style="background:#F59E0B; color:#0F172A; border:none; padding:8px 14px; border-radius:8px; font-weight:800; cursor:pointer; font-size:0.82rem;">Run 4-Mo Cleanup</button>
+    </form>
+  </div>
+</div>
+
+<!-- Global Pool Overview -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:20px;">
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">TOTAL PHYSICAL</div><div style="font-size:1.35rem;font-weight:800;color:#FFF;">{{ summary.total_physical_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">USABLE CAPACITY</div><div style="font-size:1.35rem;font-weight:800;color:#38BDF8;">{{ summary.usable_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">SAFETY RESERVE ({{ summary.policy.safety_reserve_pct }}%)</div><div style="font-size:1.35rem;font-weight:800;color:#F59E0B;">{{ summary.safety_reserve_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">ACTUAL USED</div><div style="font-size:1.35rem;font-weight:800;color:#A5B4FC;">{{ summary.actual_used_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">UNALLOCATED POOL</div><div style="font-size:1.35rem;font-weight:800;color:#10B981;">{{ summary.unallocated_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">ACTIVE RESERVATIONS</div><div style="font-size:1.35rem;font-weight:800;color:#E5E7EB;">{{ summary.reserved_label }}</div></div>
+  <div class="admin-card" style="padding:14px;"><div style="font-size:0.7rem;color:#9CA3AF;font-weight:700;">RECOVERED (4-MO)</div><div style="font-size:1.35rem;font-weight:800;color:#10B981;">{{ retention.recovered_label }}</div></div>
+</div>
+
+<!-- Storage Providers -->
+<div class="admin-card" style="padding:16px; margin-bottom:20px;">
+  <h2 style="font-size:1rem; font-weight:800; color:#FFF; margin:0 0 10px;">Configured Storage Providers</h2>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px;">
+    {% for p in providers %}
+    <div style="border:1px solid #2D3A54; border-radius:10px; padding:12px; background:#0F172A;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="color:#FFF; font-size:0.88rem;">{{ p.name }}</strong>
+        <span style="font-size:0.72rem; font-weight:800; color:{% if p.healthy %}#10B981{% else %}#F59E0B{% endif %};">{{ p.status|upper }}</span>
+      </div>
+      <div style="font-size:0.74rem; color:#9CA3AF; margin-top:4px;">Bucket: <code>{{ p.bucket }}</code> &bull; {{ p.message }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Year-Wise Overview -->
+<div class="admin-card" style="padding:18px; margin-bottom:20px; overflow-x:auto;">
+  <h2 style="font-size:1.02rem; font-weight:800; color:#FFF; margin:0 0 12px;">Academic Year Allocations</h2>
+  <table style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+    <thead>
+      <tr style="border-bottom:1px solid #2D3A54; text-align:left; color:#9CA3AF;">
+        <th style="padding:8px;">Year</th>
+        <th style="padding:8px;">Used / Effective</th>
+        <th style="padding:8px;">Allocated</th>
+        <th style="padding:8px;">Borrowed / Lent</th>
+        <th style="padding:8px;">Available</th>
+        <th style="padding:8px;">Teachers / Files</th>
+        <th style="padding:8px;">30d Growth / Pred</th>
+        <th style="padding:8px;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for y in summary.years %}
+      <tr style="border-bottom:1px solid #1F293D;">
+        <td style="padding:8px; color:#FFF;"><strong>{{ y.name }}</strong> <span style="color:#9CA3AF;font-size:0.72rem;">({{ y.year_id }})</span></td>
+        <td style="padding:8px; color:#CBD5E1;">{{ y.used_label }} / {{ y.effective_alloc_label }} ({{ y.utilization_pct }}%)</td>
+        <td style="padding:8px; color:#38BDF8;">{{ y.allocated_label }}</td>
+        <td style="padding:8px; color:#F59E0B;">+{{ y.borrowed_label }} / -{{ y.lent_label }}</td>
+        <td style="padding:8px; color:#10B981;">{{ y.available_label }}</td>
+        <td style="padding:8px; color:#CBD5E1;">{{ y.teacher_count }} / {{ y.material_count }}</td>
+        <td style="padding:8px; color:#A5B4FC;">{{ y.growth_30d_label }} &rarr; {{ y.predicted_demand_label }}</td>
+        <td style="padding:8px; font-weight:800; color:{% if y.warning_status == 'critical' %}#EF4444{% elif y.warning_status == 'warning' %}#F59E0B{% else %}#10B981{% endif %};">{{ y.warning_status|upper }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <form method="POST" action="{{ url_for('studyhub.admin_save_storage_year') }}" style="display:grid; grid-template-columns:1fr 1.5fr 0.8fr 1fr auto; gap:8px; margin-top:14px; align-items:end;">
+    <input type="text" name="year_id" placeholder="year_5 (optional)" style="padding:7px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <input type="text" name="name" required placeholder="Add / Edit Year Name" style="padding:7px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <input type="number" name="year_number" min="1" value="5" style="padding:7px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <input type="number" name="manual_override_mb" min="0" placeholder="Override MB" style="padding:7px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <button type="submit" style="background:#10B981; color:#0F172A; border:none; border-radius:6px; padding:7px 14px; font-weight:800; cursor:pointer;">Save Year</button>
+  </form>
+</div>
+
+<!-- Global Policy Form -->
+<div class="admin-card" style="padding:18px; margin-bottom:20px;">
+  <h2 style="font-size:1.02rem; font-weight:800; color:#FFF; margin:0 0 12px;">Global Storage Policy</h2>
+  <form method="POST" action="{{ url_for('studyhub.admin_update_storage_policy') }}" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:end;">
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">POOL TOTAL (MB)</label><input type="number" name="total_pool_mb" value="{{ (summary.total_physical_bytes // (1024*1024)) }}" min="10" style="width:100%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div>
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">SAFETY RESERVE (%)</label><input type="number" name="safety_reserve_pct" value="{{ summary.policy.safety_reserve_pct }}" min="0" max="50" style="width:100%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div>
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">UNALLOC TARGET (%)</label><input type="number" name="shared_unallocated_target_pct" value="{{ summary.policy.shared_unallocated_target_pct }}" min="0" max="40" style="width:100%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div>
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">MIN / MAX YEAR (%)</label><div style="display:flex;gap:4px;"><input type="number" name="min_year_alloc_pct" value="{{ summary.policy.min_year_alloc_pct }}" style="width:50%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"><input type="number" name="max_year_alloc_pct" value="{{ summary.policy.max_year_alloc_pct }}" style="width:50%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div></div>
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">TEACHER DEFAULT (MB)</label><input type="number" name="default_teacher_quota_mb" value="{{ (summary.policy.default_teacher_quota_bytes // (1024*1024)) }}" min="1" style="width:100%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div>
+    <div><label style="display:block;font-size:0.7rem;color:#9CA3AF;">TEACHER MAX FILES</label><input type="number" name="default_teacher_max_files" value="{{ summary.policy.default_teacher_max_files }}" min="1" style="width:100%;padding:7px;border-radius:6px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;"></div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:#E5E7EB;"><input type="checkbox" name="auto_rebalance_enabled" {% if summary.policy.auto_rebalance_enabled %}checked{% endif %}> Auto-Rebalance</label>
+    <button type="submit" style="background:#6366F1; color:#FFF; border:none; border-radius:6px; padding:8px 14px; font-weight:800; cursor:pointer;">Save Policy</button>
+  </form>
+</div>
+
+<!-- Teacher-Wise Quotas -->
+<div class="admin-card" style="padding:18px; margin-bottom:20px; overflow-x:auto;">
+  <h2 style="font-size:1.02rem; font-weight:800; color:#FFF; margin:0 0 12px;">Teacher-Wise Storage Quotas</h2>
+  <table style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+    <thead>
+      <tr style="border-bottom:1px solid #2D3A54; text-align:left; color:#9CA3AF;">
+        <th style="padding:8px;">Teacher</th>
+        <th style="padding:8px;">Orig / Opt</th>
+        <th style="padding:8px;">Total Used / Limit</th>
+        <th style="padding:8px;">Files / Max</th>
+        <th style="padding:8px; text-align:right;">Override</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in teachers %}
+      <tr style="border-bottom:1px solid #1F293D;">
+        <td style="padding:8px; color:#FFF;"><strong>{{ t.name }}</strong><div style="font-size:0.72rem;color:#9CA3AF;">{{ t.email }}</div></td>
+        <td style="padding:8px; color:#CBD5E1;">{{ t.orig_label }} / {{ t.opt_label }}</td>
+        <td style="padding:8px; color:#38BDF8;">{{ t.used_label }} / {{ t.max_label }}</td>
+        <td style="padding:8px; color:#CBD5E1;">{{ t.active_files }} / {{ t.max_files }}</td>
+        <td style="padding:8px; text-align:right; white-space:nowrap;">
+          <form method="POST" action="{{ url_for('studyhub.admin_override_teacher_quota', teacher_id=t.teacher_id) }}" style="display:inline-flex; gap:4px; align-items:center;">
+            <input type="number" name="max_mb" value="{{ (t.max_bytes // (1024*1024)) }}" min="1" style="width:58px;padding:3px 6px;border-radius:5px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;font-size:0.75rem;">
+            <input type="number" name="max_files" value="{{ t.max_files }}" min="1" style="width:48px;padding:3px 6px;border-radius:5px;background:#0F172A;color:#FFF;border:1px solid #2D3A54;font-size:0.75rem;">
+            <button type="submit" style="background:#38BDF8;color:#0F172A;border:none;border-radius:5px;padding:3px 8px;font-weight:700;cursor:pointer;font-size:0.72rem;">Set</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" style="text-align:center; padding:16px; color:#9CA3AF;">No faculty accounts found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Audit & Allocation Logs -->
+<div class="admin-card" style="padding:18px; overflow-x:auto;">
+  <h2 style="font-size:1.02rem; font-weight:800; color:#FFF; margin:0 0 10px;">Recent Allocation &amp; Audit Logs</h2>
+  {% for lg in logs %}
+  <div style="padding:7px 0; border-bottom:1px solid #1F293D; font-size:0.78rem; color:#CBD5E1;">
+    <span style="color:#A5B4FC; font-weight:800; text-transform:uppercase;">[{{ lg.event_type }}]</span>
+    {{ lg.reason }}
+    {% if lg.created_at %}<span style="color:#6B7280; float:right;">{{ lg.created_at.strftime('%d %b %H:%M UTC') if lg.created_at.strftime is defined else lg.created_at }}</span>{% endif %}
+  </div>
+  {% else %}
+  <div style="font-size:0.8rem; color:#9CA3AF;">No storage allocation events recorded yet.</div>
+  {% endfor %}
+</div>
+{% endblock %}

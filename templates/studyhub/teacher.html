@@ -1,0 +1,353 @@
+{% extends "base.html" %}
+{% block title %}Tanx StudyHub — Teacher Upload &amp; Management | SkillRock{% endblock %}
+
+{% block content %}
+<style>
+  .sht-wrap { max-width: 1180px; margin: 0 auto; padding: 18px 16px 60px; }
+  .sht-card {
+    background: var(--bg-card, #FFFFFF);
+    border: 1.5px solid var(--border-color, #CBD5E1);
+    border-radius: 16px; padding: 22px; margin-bottom: 22px;
+  }
+  .sht-drop {
+    border: 2px dashed #6366F1; border-radius: 12px; padding: 24px;
+    text-align: center; background: rgba(99, 102, 241, 0.05); cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .sht-drop.dragover { background: rgba(99, 102, 241, 0.14); }
+  .sht-btn-primary {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #6366F1; color: #FFFFFF !important; border: none;
+    font-weight: 700; padding: 10px 18px; border-radius: 10px; cursor: pointer; text-decoration: none;
+  }
+  .sht-btn-primary:hover { background: #4F46E5; }
+  .sht-btn-secondary {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--bg-surface, #F1F5F9); color: var(--text-primary, #0F172A);
+    border: 1px solid var(--border-color, #CBD5E1); font-weight: 700;
+    padding: 9px 16px; border-radius: 10px; cursor: pointer; text-decoration: none;
+  }
+  .sht-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .sht-alert { padding: 10px 14px; border-radius: 10px; font-size: 0.85rem; font-weight: 600; margin-bottom: 14px; }
+  .sht-alert-warn { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: #B45309; }
+</style>
+
+<div class="sht-wrap">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+    <div>
+      <div style="font-size:0.78rem; font-weight:700; color:#6366F1; text-transform:uppercase;">Teacher Workspace &bull; Tanx StudyHub</div>
+      <h1 style="font-size:1.6rem; font-weight:800; color:var(--text-primary); margin:4px 0;">Manage Study Materials</h1>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <a href="{{ url_for('teacher.assessments_dashboard') }}" class="sht-btn-secondary">&larr; Teacher Workspace</a>
+      <a href="{{ url_for('studyhub.library') }}" class="sht-btn-secondary">Preview Student Library</a>
+      <button type="button" onclick="toggleUploadPanel()" class="sht-btn-primary">
+        <i data-lucide="upload-cloud" style="width:16px;height:16px;"></i>
+        <span>Upload Study Material</span>
+      </button>
+    </div>
+  </div>
+
+  {% if not supabase_configured %}
+  <div class="sht-alert sht-alert-warn">
+    ⚠️ Supabase Storage is not configured yet. Set <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>SUPABASE_SERVICE_ROLE_KEY</code> in your backend environment for private bucket <code>{{ supabase_bucket }}</code>.
+  </div>
+  {% elif not supabase_has_service_role %}
+  <div class="sht-alert sht-alert-warn">
+    ℹ️ Running with publishable key. For private bucket uploads &amp; signed downloads, add <code>SUPABASE_SERVICE_ROLE_KEY</code> to your backend <code>.env</code> (server-side only).
+  </div>
+  {% endif %}
+
+  {% if teacher_quota %}
+  <div class="sht-card" style="padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+    <div style="font-size:0.86rem; font-weight:700; color:var(--text-primary);">
+      📦 Your Quota: <span style="color:#6366F1;">{{ teacher_quota.used_label }} / {{ teacher_quota.max_label }}</span>
+      &bull; Files: <span style="color:#059669;">{{ teacher_quota.active_files }} / {{ teacher_quota.max_files }}</span>
+    </div>
+    <div style="font-size:0.78rem; color:var(--text-secondary);">
+      Remaining: <strong>{{ teacher_quota.remaining_label }}</strong> &bull; <strong>{{ teacher_quota.remaining_files }}</strong> file slot(s)
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Upload Form Panel -->
+  <div class="sht-card" id="uploadPanel">
+    <div style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:12px;">
+      ℹ️ Retention policy: Every uploaded file automatically expires <strong>{{ retention_months or 4 }} calendar months</strong> after upload (UTC) and is permanently deleted. Editing metadata or replacing a file does <em>not</em> extend its expiration date.
+    </div>
+    <h2 style="font-size:1.15rem; font-weight:800; color:var(--text-primary); margin:0 0 14px;">Upload Study Material</h2>
+    <div id="uploadMsg" style="display:none;" class="sht-alert"></div>
+    <form id="studyUploadForm" method="POST" action="{{ url_for('studyhub.teacher_upload') }}" enctype="multipart/form-data">
+      <div class="sht-grid" style="margin-bottom:12px;">
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">MATERIAL TITLE *</label>
+          <input type="text" name="title" required placeholder="e.g. Unit 2 Linked Lists Notes" class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+        </div>
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">SUBJECT *</label>
+          <select name="subject_id" id="upSubject" required onchange="syncSemesterFromSubject()" class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+            <option value="">-- Select Subject --</option>
+            {% for s in subjects %}
+            <option value="{{ s.id }}" data-sem="{{ s.semester }}">{{ s.name }} ({{ s.code }}) &bull; Sem {{ s.semester }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">SEMESTER *</label>
+          <select name="semester" id="upSemester" required class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+            {% for sem in range(1, 9) %}
+            <option value="{{ sem }}">Semester {{ sem }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">UNIT (OPTIONAL)</label>
+          <input type="text" name="unit" placeholder="e.g. Unit 1" class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+        </div>
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">MATERIAL TYPE *</label>
+          <select name="material_type" id="upMatType" onchange="toggleDueDate()" required class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+            {% for mt in material_types %}
+            <option value="{{ mt }}">{{ mt }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">VISIBILITY</label>
+          <select name="visibility" class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+            {% for val, lbl in visibility_modes %}
+            <option value="{{ val }}">{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div id="dueDateWrap" style="display:none;">
+          <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">ASSIGNMENT DUE DATE</label>
+          <input type="date" name="due_date" class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;">
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label style="display:block; font-size:0.74rem; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">DESCRIPTION (OPTIONAL)</label>
+        <textarea name="description" rows="2" placeholder="Short notes or submission instructions..." class="form-control" style="width:100%; border-radius:8px; padding:9px 12px;"></textarea>
+      </div>
+
+      <!-- Drag & Drop Zone -->
+      <div id="dropZone" class="sht-drop" onclick="document.getElementById('studyFileInput').click();">
+        <input type="file" id="studyFileInput" name="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" style="display:none;" required>
+        <i data-lucide="file-up" style="width:28px;height:28px;color:#6366F1;margin-bottom:6px;"></i>
+        <div style="font-weight:700; color:var(--text-primary);">Drag &amp; drop a file here, or click to browse</div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">Supported: PDF, DOC, DOCX, JPG, JPEG, PNG (Max {{ max_upload_mb }} MB)</div>
+        <div id="filePreview" style="margin-top:8px; font-size:0.84rem; font-weight:700; color:#059669;"></div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div id="progressWrap" style="display:none; margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:700; margin-bottom:4px;">
+          <span id="progressLabel">Uploading...</span>
+          <button type="button" onclick="cancelActiveUpload()" style="background:none;border:none;color:#DC2626;font-weight:700;cursor:pointer;">Cancel</button>
+        </div>
+        <div style="height:8px; background:rgba(99,102,241,0.15); border-radius:9999px; overflow:hidden;">
+          <div id="progressBar" style="height:100%; width:0%; background:#6366F1; transition:width 0.15s ease;"></div>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
+        <button type="submit" id="btnDraft" data-action="draft" class="sht-btn-secondary">Save as Draft</button>
+        <button type="submit" id="btnPublish" data-action="publish" class="sht-btn-primary">Publish Material</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Uploaded Materials Table -->
+  <div class="sht-card">
+    <h2 style="font-size:1.1rem; font-weight:800; color:var(--text-primary); margin:0 0 14px;">Your Uploaded Materials ({{ materials|length }})</h2>
+    <div style="overflow-x:auto;">
+      <table class="table" style="width:100%; border-collapse:collapse; font-size:0.86rem;">
+        <thead>
+          <tr style="border-bottom:1.5px solid var(--border-color); text-align:left; color:var(--text-secondary);">
+            <th style="padding:10px;">Title &amp; File</th>
+            <th style="padding:10px;">Subject &amp; Sem</th>
+            <th style="padding:10px;">Type</th>
+            <th style="padding:10px;">Expires (UTC)</th>
+            <th style="padding:10px;">Status</th>
+            <th style="padding:10px; text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in materials %}
+          <tr style="border-bottom:1px solid var(--border-color);">
+            <td style="padding:10px;">
+              <div style="font-weight:700; color:var(--text-primary);">{{ m.title }}</div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">{{ m.file.original_name }} &bull; {{ m.file_size_label }}{% if m.unit %} &bull; {{ m.unit }}{% endif %}</div>
+            </td>
+            <td style="padding:10px;">{{ m.subject_name }} <span style="color:var(--text-muted);">(Sem {{ m.semester }})</span></td>
+            <td style="padding:10px;">{{ m.material_type }}</td>
+            <td style="padding:10px; font-size:0.78rem;">
+              <div style="color:{% if m.is_expired %}#DC2626{% elif m.days_until_expiry is not none and m.days_until_expiry <= 7 %}#D97706{% else %}var(--text-secondary){% endif %}; font-weight:700;">
+                {{ m.expires_at_label }}
+              </div>
+              {% if m.is_expired %}<span style="color:#DC2626;font-size:0.7rem;">Expired</span>{% elif m.days_until_expiry is not none and m.days_until_expiry <= 7 %}<span style="color:#D97706;font-size:0.7rem;">{{ m.days_until_expiry }}d left</span>{% endif %}
+            </td>
+            <td style="padding:10px;">
+              {% if m.is_published %}
+              <span style="background:rgba(16,185,129,0.15); color:#059669; padding:2px 8px; border-radius:9999px; font-size:0.74rem; font-weight:800;">Published</span>
+              {% else %}
+              <span style="background:rgba(245,158,11,0.15); color:#B45309; padding:2px 8px; border-radius:9999px; font-size:0.74rem; font-weight:800;">Draft</span>
+              {% endif %}
+            </td>
+            <td style="padding:10px; text-align:right; white-space:nowrap;">
+              <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Download</a>
+              <button type="button" onclick='openEditModal({{ m.to_public_dict()|tojson }})' class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Edit</button>
+              <form method="POST" action="{{ url_for('studyhub.teacher_toggle_publish', material_id=m.id) }}" style="display:inline;">
+                <button type="submit" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">{{ 'Unpublish' if m.is_published else 'Publish' }}</button>
+              </form>
+              <form method="POST" action="{{ url_for('studyhub.teacher_delete', material_id=m.id) }}" style="display:inline;" onsubmit="return confirm('Delete this study material permanently?');">
+                <button type="submit" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem; color:#DC2626; border-color:#FCA5A5;">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">No materials uploaded yet. Use the form above to upload your first resource.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Edit / Replace File Modal -->
+<div id="editMatModal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.65); z-index:2000; align-items:center; justify-content:center; padding:16px;">
+  <div style="background:var(--bg-card,#FFFFFF); border-radius:16px; padding:24px; width:100%; max-width:520px; border:1.5px solid var(--border-color);">
+    <h3 style="margin:0 0 12px; font-weight:800; color:var(--text-primary);">Edit Study Material</h3>
+    <form id="editMatForm" method="POST" enctype="multipart/form-data" style="display:flex; flex-direction:column; gap:10px;">
+      <input type="text" name="title" id="emTitle" required class="form-control" placeholder="Title" style="padding:8px 12px; border-radius:8px;">
+      <input type="text" name="unit" id="emUnit" class="form-control" placeholder="Unit (optional)" style="padding:8px 12px; border-radius:8px;">
+      <select name="subject_id" id="emSubject" class="form-control" style="padding:8px 12px; border-radius:8px;">
+        {% for s in subjects %}
+        <option value="{{ s.id }}">{{ s.name }} ({{ s.code }})</option>
+        {% endfor %}
+      </select>
+      <textarea name="description" id="emDesc" rows="2" class="form-control" placeholder="Description" style="padding:8px 12px; border-radius:8px;"></textarea>
+      <label style="font-size:0.76rem; font-weight:700; color:var(--text-secondary);">Replace File (optional)</label>
+      <input type="file" name="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="form-control">
+      <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px;">
+        <button type="button" onclick="document.getElementById('editMatModal').style.display='none'" class="sht-btn-secondary">Cancel</button>
+        <button type="submit" class="sht-btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  let activeXhr = null;
+  let clickedAction = "publish";
+  const form = document.getElementById("studyUploadForm");
+  const fileInput = document.getElementById("studyFileInput");
+  const dropZone = document.getElementById("dropZone");
+  const preview = document.getElementById("filePreview");
+
+  function toggleUploadPanel() {
+    const p = document.getElementById("uploadPanel");
+    p.scrollIntoView({ behavior: "smooth" });
+  }
+  function syncSemesterFromSubject() {
+    const sel = document.getElementById("upSubject");
+    const opt = sel.options[sel.selectedIndex];
+    if (opt && opt.dataset.sem) document.getElementById("upSemester").value = opt.dataset.sem;
+  }
+  function toggleDueDate() {
+    document.getElementById("dueDateWrap").style.display = document.getElementById("upMatType").value === "Assignments" ? "block" : "none";
+  }
+  function showFilePreview(f) {
+    if (!f) { preview.textContent = ""; return; }
+    const mb = (f.size / (1024 * 1024)).toFixed(2);
+    preview.textContent = `Selected: ${f.name} (${mb} MB)`;
+  }
+  fileInput.addEventListener("change", () => showFilePreview(fileInput.files[0]));
+  dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      fileInput.files = e.dataTransfer.files;
+      showFilePreview(e.dataTransfer.files[0]);
+    }
+  });
+
+  document.getElementById("btnDraft").addEventListener("click", () => { clickedAction = "draft"; });
+  document.getElementById("btnPublish").addEventListener("click", () => { clickedAction = "publish"; });
+
+  function cancelActiveUpload() {
+    if (activeXhr) { activeXhr.abort(); activeXhr = null; }
+    document.getElementById("progressWrap").style.display = "none";
+    document.getElementById("btnPublish").disabled = false;
+    document.getElementById("btnDraft").disabled = false;
+  }
+
+  form.addEventListener("submit", function(e) {
+    e.preventDefault();
+    if (!fileInput.files.length) { alert("Please select a file to upload."); return; }
+    const fd = new FormData(form);
+    fd.set("publish_action", clickedAction);
+    const msgEl = document.getElementById("uploadMsg");
+    const progWrap = document.getElementById("progressWrap");
+    const progBar = document.getElementById("progressBar");
+    const progLbl = document.getElementById("progressLabel");
+
+    document.getElementById("btnPublish").disabled = true;
+    document.getElementById("btnDraft").disabled = true;
+    msgEl.style.display = "none";
+    progWrap.style.display = "block";
+    progBar.style.width = "5%";
+
+    activeXhr = new XMLHttpRequest();
+    activeXhr.open("POST", form.action, true);
+    activeXhr.setRequestHeader("Accept", "application/json");
+    activeXhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+    activeXhr.upload.onprogress = function(ev) {
+      if (ev.lengthComputable) {
+        const pct = Math.round((ev.loaded / ev.total) * 100);
+        progBar.style.width = pct + "%";
+        progLbl.textContent = `Uploading... ${pct}%`;
+      }
+    };
+    activeXhr.onload = function() {
+      document.getElementById("btnPublish").disabled = false;
+      document.getElementById("btnDraft").disabled = false;
+      progWrap.style.display = "none";
+      let data = {};
+      try { data = JSON.parse(activeXhr.responseText); } catch (err) {}
+      if (activeXhr.status >= 200 && activeXhr.status < 300 && data.ok) {
+        window.location.reload();
+      } else {
+        msgEl.style.display = "block";
+        msgEl.style.background = "rgba(239,68,68,0.14)";
+        msgEl.style.color = "#DC2626";
+        msgEl.textContent = data.error || "Upload failed. Please check the file and try again.";
+      }
+    };
+    activeXhr.onerror = function() {
+      document.getElementById("btnPublish").disabled = false;
+      document.getElementById("btnDraft").disabled = false;
+      progWrap.style.display = "none";
+      msgEl.style.display = "block";
+      msgEl.style.background = "rgba(239,68,68,0.14)";
+      msgEl.style.color = "#DC2626";
+      msgEl.textContent = "Network error during upload.";
+    };
+    activeXhr.send(fd);
+  });
+
+  function openEditModal(m) {
+    document.getElementById("editMatForm").action = `/studyhub/teacher/materials/${m.id}/edit`;
+    document.getElementById("emTitle").value = m.title || "";
+    document.getElementById("emUnit").value = m.unit || "";
+    document.getElementById("emDesc").value = m.description || "";
+    document.getElementById("emSubject").value = m.subject_id || "";
+    document.getElementById("editMatModal").style.display = "flex";
+  }
+
+  document.addEventListener("DOMContentLoaded", () => { if (window.lucide) window.lucide.createIcons(); });
+</script>
+{% endblock %}

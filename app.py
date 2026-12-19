@@ -51,7 +51,8 @@ from routes import (
     bhavishya_bp,
     notifications_bp,
     challenge_bp,
-    teacher_bp
+    teacher_bp,
+    studyhub_bp
 )
 
 def create_app(config_class=Config):
@@ -125,6 +126,11 @@ def create_app(config_class=Config):
     app.register_blueprint(notifications_bp)
     app.register_blueprint(challenge_bp)
     app.register_blueprint(teacher_bp)
+    app.register_blueprint(studyhub_bp)
+
+    if not is_testing:
+        from services.studyhub_retention import start_retention_scheduler
+        start_retention_scheduler(app, interval_seconds=86400)
 
     # Provide global utilities & model classes safely in Jinja templates
     from services.payment_service import verify_student_unlock

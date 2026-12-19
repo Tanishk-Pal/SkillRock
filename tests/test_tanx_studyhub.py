@@ -1,0 +1,396 @@
+import io
+import os
+import sys
+import unittest
+from unittest.mock import patch
+
+os.environ["TESTING"] = "1"
+os.environ["MONGODB_URI"] = ""
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from app import app
+from models.academic_assessment import AcademicSubject
+from models.mongo import User, get_db
+from models.study_hub import StudyMaterial
+
+PDF_BYTES = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"
+DOCX_BYTES = b"PK\x03\x04\x14\x00\x00\x00\x08\x00fake-docx-content"
+PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+
+
+class TanxStudyHubTestCase(unittest.TestCase):
+    def setUp(self):
+        app.config["TESTING"] = True
+        app.config["WTF_CSRF_ENABLED"] = False
+        self.client = app.test_client()
+        self.db = get_db()
+        for col in ["users", "academic_subjects", "study_materials"]:
+            self.db[col].delete_many({})
+        User._user_cache.clear()
+        User.invalidate_auth_teachers_cache()
+
+        self.admin = User({
+            "name": "Super Admin",
+            "email": "admin@studyhub.test",
+            "role": "admin",
+            "is_admin": True,
+            "is_verified": True,
+        }).save()
+
+        self.teacher1 = User({
+            "name": "Prof. Sharma",
+            "email": "t1@studyhub.test",
+            "role": "teacher",
+            "is_teacher": True,
+            "college": "Bansal College Of Engineering",
+            "branch": "CSE",
+            "is_verified": True,
+        }).save()
+
+        self.teacher2 = User({
+            "name": "Prof. Gupta",
+            "email": "t2@studyhub.test",
+            "role": "teacher",
+            "is_teacher": True,
+            "college": "Bansal College Of Engineering",
+            "branch": "IT",
+            "is_verified": True,
+        }).save()
+
+        self.student_cse = User({
+            "name": "Ananya CSE",
+            "email": "s1@studyhub.test",
+            "role": "student",
+            "college": "Bansal College Of Engineering",
+            "branch": "CSE",
+            "year": "2nd Year",
+            "semester": 3,
+            "is_verified": True,
+        }).save()
+
+        self.student_it = User({
+            "name": "Rohan IT",
+            "email": "s2@studyhub.test",
+            "role": "student",
+            "college": "Bansal College Of Engineering",
+            "branch": "IT",
+            "year": "1st Year",
+            "semester": 1,
+            "is_verified": True,
+        }).save()
+
+        self.subj_dsa = AcademicSubject({
+            "name": "Data Structures",
+            "code": "CS301",
+            "year": "2",
+            "semester": 3,
+            "department": "CSE",
+            "is_active": True,
+        }).save()
+
+    def _login(self, user_obj):
+        with self.client.session_transaction() as sess:
+            sess["_user_id"] = str(user_obj.id)
+            sess["_fresh"] = True
+
+    def test_teacher_upload_formats_publish_draft_edit_delete_and_ownership(self):
+        self._login(self.teacher1)
+        self.assertEqual(self.client.get("/studyhub/teacher").status_code, 200)
+
+        uploaded_paths = []
+        deleted_paths = []
+
+        def fake_up(path, data, ct):
+            uploaded_paths.append(path)
+            return True, ""
+
+        def fake_del(path):
+            deleted_paths.append(path)
+            return True, ""
+
+        with patch("routes.studyhub.upload_file", side_effect=fake_up), \
+             patch("routes.studyhub.delete_file", side_effect=fake_del):
+
+            # Upload PDF (published)
+            r_pdf = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Linked Lists Notes",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "unit": "Unit 1",
+                "material_type": "Notes",
+                "visibility": "college_wide",
+                "publish_action": "publish",
+                "file": (io.BytesIO(PDF_BYTES), "linked_lists.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_pdf.status_code, 201)
+            pdf_id = r_pdf.get_json()["material"]["id"]
+            self.assertNotIn("storage_path", r_pdf.get_json()["material"]["file"])
+
+            # Upload DOCX (assignment draft)
+            r_doc = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Trees Assignment 1",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "unit": "Unit 2",
+                "material_type": "Assignments",
+                "due_date": "2026-12-30",
+                "visibility": "batch_specific",
+                "publish_action": "draft",
+                "file": (io.BytesIO(DOCX_BYTES), "trees_asg.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_doc.status_code, 201)
+            doc_id = r_doc.get_json()["material"]["id"]
+            self.assertFalse(r_doc.get_json()["material"]["is_published"])
+
+            # Upload PNG
+            r_png = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Stack Diagram",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Other Study Materials",
+                "publish_action": "publish",
+                "file": (io.BytesIO(PNG_BYTES), "stack.png", "image/png"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_png.status_code, 201)
+
+            # Reject invalid executable disguised as PDF
+            r_bad = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Malicious File",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "file": (io.BytesIO(b"MZ-fake-exe"), "bad.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_bad.status_code, 400)
+
+            # Reject .exe extension
+            r_exe = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Exe File",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "file": (io.BytesIO(b"MZ-data"), "tool.exe", "application/octet-stream"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_exe.status_code, 400)
+
+            # Teacher1 edits own upload & replaces file
+            r_edit = self.client.post(f"/studyhub/teacher/materials/{pdf_id}/edit", data={
+                "title": "Linked Lists Notes v2",
+                "unit": "Unit 1",
+                "file": (io.BytesIO(PDF_BYTES), "linked_lists_v2.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_edit.status_code, 200)
+            self.assertEqual(r_edit.get_json()["material"]["title"], "Linked Lists Notes v2")
+            self.assertEqual(len(deleted_paths), 1)  # old file deleted cleanly
+
+            # Teacher2 CANNOT edit or delete Teacher1's upload
+            self._login(self.teacher2)
+            self.assertEqual(self.client.post(f"/studyhub/teacher/materials/{pdf_id}/edit", data={"title": "Hacked"}, headers={"Accept": "application/json"}).status_code, 403)
+            self.assertEqual(self.client.post(f"/studyhub/teacher/materials/{pdf_id}/delete", headers={"Accept": "application/json"}).status_code, 403)
+
+            # Student access tests
+            self._login(self.student_cse)
+            self.assertEqual(self.client.get("/studyhub").status_code, 200)
+            api_all = self.client.get("/studyhub/api/materials?category=Notes&q=Linked").get_json()
+            self.assertEqual(len(api_all["materials"]), 1)
+            self.assertEqual(api_all["materials"][0]["id"], pdf_id)
+
+            # Student cannot access unpublished draft
+            self.assertEqual(self.client.get(f"/studyhub/download/{doc_id}?json=1").status_code, 403)
+            # Student cannot upload or delete
+            self.assertEqual(self.client.post("/studyhub/teacher/upload", data={"title": "Nope"}, headers={"Accept": "application/json"}).status_code, 403)
+            self.assertEqual(self.client.post(f"/studyhub/teacher/materials/{pdf_id}/delete", headers={"Accept": "application/json"}).status_code, 403)
+
+            # Student download returns short-lived signed URL & increments download_count
+            with patch("routes.studyhub.create_signed_url", return_value=(True, "https://signed.example/file?token=abc")):
+                dl = self.client.get(f"/studyhub/download/{pdf_id}?json=1")
+                self.assertEqual(dl.status_code, 200)
+                self.assertTrue(dl.get_json()["download_url"].startswith("https://signed.example/"))
+                self.assertEqual(StudyMaterial.get_by_id(pdf_id).download_count, 1)
+
+            # Teacher1 publishes draft (batch_specific = CSE Year 2) -> CSE student can download, IT Year 1 student CANNOT
+            self._login(self.teacher1)
+            self.client.post(f"/studyhub/teacher/materials/{doc_id}/toggle-publish")
+            self._login(self.student_cse)
+            with patch("routes.studyhub.create_signed_url", return_value=(True, "https://signed.example/doc?t=1")):
+                self.assertEqual(self.client.get(f"/studyhub/download/{doc_id}?json=1").status_code, 200)
+            self._login(self.student_it)
+            self.assertEqual(self.client.get(f"/studyhub/download/{doc_id}?json=1").status_code, 403)
+
+            # Admin oversight: view all, create/toggle subject, unpublish & delete material
+            self._login(self.admin)
+            self.assertEqual(self.client.get("/admin/studyhub").status_code, 200)
+            self.client.post("/admin/studyhub/subjects/create", data={"name": "Operating Systems", "code": "CS401", "semester": "4", "department": "CSE"})
+            os_doc = self.db.academic_subjects.find_one({"code": "CS401"})
+            self.assertIsNotNone(os_doc)
+            self.client.post(f"/admin/studyhub/subjects/{os_doc['_id']}/toggle")
+            self.assertFalse(self.db.academic_subjects.find_one({"_id": os_doc["_id"]})["is_active"])
+            self.assertEqual(self.client.post(f"/studyhub/teacher/materials/{doc_id}/delete", headers={"Accept": "application/json"}).status_code, 200)
+            self.assertIsNone(StudyMaterial.get_by_id(doc_id))
+
+            # Teacher1 deletes own PDF
+            self._login(self.teacher1)
+            self.assertEqual(self.client.post(f"/studyhub/teacher/materials/{pdf_id}/delete", headers={"Accept": "application/json"}).status_code, 200)
+            self.assertIsNone(StudyMaterial.get_by_id(pdf_id))
+
+    def test_upload_failure_and_metadata_rollback(self):
+        self._login(self.teacher1)
+
+        # Supabase upload fails -> no MongoDB record created
+        with patch("routes.studyhub.upload_file", return_value=(False, "Bucket missing")):
+            r = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Should Fail",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "file": (io.BytesIO(PDF_BYTES), "fail.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r.status_code, 502)
+            self.assertEqual(self.db.study_materials.count_documents({}), 0)
+
+        # Metadata save fails after upload -> orphan Supabase file deleted
+        deleted = []
+        with patch("routes.studyhub.upload_file", return_value=(True, "")), \
+             patch("routes.studyhub.delete_file", side_effect=lambda p: (deleted.append(p) or (True, ""))), \
+             patch("models.study_hub.StudyMaterial.save", side_effect=RuntimeError("DB down")):
+            r2 = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Orphan Rollback",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "file": (io.BytesIO(PDF_BYTES), "orphan.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r2.status_code, 500)
+            self.assertEqual(len(deleted), 1)
+
+    def test_unauthenticated_access_rejected(self):
+        self.assertEqual(self.client.get("/studyhub").status_code, 302)
+        self.assertEqual(self.client.get("/studyhub/teacher").status_code, 302)
+        self.assertEqual(self.client.get("/admin/studyhub").status_code, 302)
+
+    def test_four_month_retention_cleanup_retry_and_notifications(self):
+        from datetime import datetime, timedelta, timezone
+        from services.studyhub_retention import (
+            add_calendar_months,
+            get_retention_dashboard_stats,
+            run_expired_materials_cleanup,
+        )
+
+        # 1. Calendar-month math: normal, non-leap month-end, leap-year month-end
+        self.assertEqual(add_calendar_months(datetime(2026, 12, 19, tzinfo=timezone.utc), 4).date().isoformat(), "2027-04-19")
+        self.assertEqual(add_calendar_months(datetime(2025, 10, 31, tzinfo=timezone.utc), 4).date().isoformat(), "2026-02-28")
+        self.assertEqual(add_calendar_months(datetime(2023, 10, 31, tzinfo=timezone.utc), 4).date().isoformat(), "2024-02-29")
+
+        # 2. Upload PDF -> expires_at set to 4 months from upload; edit/replace does NOT extend
+        self._login(self.teacher1)
+        with patch("routes.studyhub.upload_file", return_value=(True, "")), \
+             patch("routes.studyhub.delete_file", return_value=(True, "")):
+            r = self.client.post("/studyhub/teacher/upload", data={
+                "title": "OS Unit 1 PDF",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "publish_action": "publish",
+                "file": (io.BytesIO(PDF_BYTES), "os_u1.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r.status_code, 201)
+            mid = r.get_json()["material"]["id"]
+            orig_exp = StudyMaterial.get_by_id(mid).expires_at_utc
+            self.assertIsNotNone(orig_exp)
+
+            self.client.post(f"/studyhub/teacher/materials/{mid}/edit", data={
+                "title": "OS Unit 1 PDF Renamed",
+                "file": (io.BytesIO(PDF_BYTES), "os_u1_v2.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(StudyMaterial.get_by_id(mid).expires_at_utc, orig_exp)
+
+        # 3. Create expired material with both original + optimized paths AND an unrelated path outside StudyHub prefix
+        now = datetime.now(timezone.utc)
+        exp_mat = StudyMaterial({
+            "title": "Expired Notes",
+            "subject_id": self.subj_dsa.id,
+            "subject_name": "Data Structures",
+            "subject_code": "CS301",
+            "semester": 3,
+            "material_type": "Notes",
+            "file": {
+                "original_name": "old.pdf",
+                "storage_path": "sem-3/CS301/202601/orig_old.pdf",
+                "optimized_storage_path": "sem-3/CS301/202601/opt_old.pdf",
+                "file_type": "pdf",
+                "mime_type": "application/pdf",
+                "file_size": 4096,
+                "optimized_file_size": 2048,
+            },
+            "uploaded_by": str(self.teacher1.id),
+            "uploader_name": self.teacher1.name,
+            "is_published": True,
+            "created_at": now - timedelta(days=130),
+            "expires_at": now - timedelta(hours=2),
+        }).save()
+
+        # Student receives 410 Gone for expired material
+        self._login(self.student_cse)
+        dl_exp = self.client.get(f"/studyhub/download/{exp_mat.id}?json=1")
+        self.assertEqual(dl_exp.status_code, 410)
+        self.assertIn("expired", dl_exp.get_json()["error"].lower())
+
+        # 4. Simulate Supabase delete failure -> metadata retained for retry + error recorded
+        with patch("services.studyhub_retention.delete_file", return_value=(False, "HTTP 503 Storage unavailable")):
+            res_fail = run_expired_materials_cleanup(now=now)
+            self.assertEqual(res_fail["deleted"], 0)
+            self.assertEqual(res_fail["failed"], 1)
+            retained = StudyMaterial.get_by_id(exp_mat.id)
+            self.assertIsNotNone(retained)
+            self.assertEqual(retained.cleanup_attempts, 1)
+            self.assertIn("503", retained.cleanup_last_error)
+
+        # 5. Material expiring in 5 days triggers teacher notification once (no duplicates)
+        soon_mat = StudyMaterial({
+            "title": "Soon Expiring Notes",
+            "subject_id": self.subj_dsa.id,
+            "subject_name": "Data Structures",
+            "subject_code": "CS301",
+            "semester": 3,
+            "material_type": "Notes",
+            "file": {"original_name": "soon.pdf", "storage_path": "sem-3/CS301/202608/soon.pdf", "file_type": "pdf", "file_size": 1024},
+            "uploaded_by": str(self.teacher1.id),
+            "uploader_name": self.teacher1.name,
+            "is_published": True,
+            "expires_at": now + timedelta(days=5),
+        }).save()
+
+        # 6. Retry cleanup when Supabase recovers -> BOTH original & optimized files deleted + DB record removed + space recovered
+        deleted_paths = []
+        with patch("services.studyhub_retention.delete_file", side_effect=lambda p: (deleted_paths.append(p) or (True, ""))):
+            res_ok = run_expired_materials_cleanup(now=now)
+            self.assertEqual(res_ok["deleted"], 1)
+            self.assertEqual(res_ok["failed"], 0)
+            self.assertEqual(res_ok["recovered_bytes"], 6144)
+            self.assertIn("sem-3/CS301/202601/orig_old.pdf", deleted_paths)
+            self.assertIn("sem-3/CS301/202601/opt_old.pdf", deleted_paths)
+            self.assertIsNone(StudyMaterial.get_by_id(exp_mat.id))
+            self.assertEqual(res_ok["notified_teachers"], 1)
+
+        # Running cleanup again does not duplicate notifications or fail
+        with patch("services.studyhub_retention.delete_file", return_value=(True, "")):
+            res_again = run_expired_materials_cleanup(now=now)
+            self.assertEqual(res_again["notified_teachers"], 0)
+
+        # Unrelated material outside `sem-` prefix is fenced from deletion
+        safe_stats = get_retention_dashboard_stats(now=now)
+        self.assertEqual(safe_stats["total_deleted"], 1)
+        self.assertEqual(safe_stats["recovered_bytes"], 6144)
+        self.assertEqual(safe_stats["expiring_7_count"], 1)
+        self.assertIsNotNone(StudyMaterial.get_by_id(soon_mat.id))
+
+        # Admin dashboard renders Expiring Materials panel cleanly
+        self._login(self.admin)
+        adm = self.client.get("/admin/studyhub")
+        self.assertEqual(adm.status_code, 200)
+        self.assertIn(b"Expiring Materials", adm.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

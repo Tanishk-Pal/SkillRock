@@ -158,6 +158,27 @@ def init_indexes(db):
     _safe_create_index(db.notifications, [("recipient_id", 1), ("is_read", 1), ("created_at", -1)])
     _safe_create_index(db.notifications, [("recipient_id", 1), ("created_at", -1)])
 
+    # Tanx StudyHub (study_materials)
+    _safe_create_index(db.study_materials, [("is_published", 1), ("semester", 1), ("subject_id", 1), ("created_at", -1)])
+    _safe_create_index(db.study_materials, [("subject_id", 1), ("is_published", 1)])
+    _safe_create_index(db.study_materials, [("material_type", 1), ("is_published", 1)])
+    _safe_create_index(db.study_materials, [("uploaded_by", 1), ("created_at", -1)])
+    _safe_create_index(db.study_materials, [("created_at", -1)])
+    _safe_create_index(db.study_materials, [("college", 1), ("visibility", 1), ("is_published", 1)])
+    _safe_create_index(db.study_materials, [("expires_at", 1)])
+    _safe_create_index(db.study_materials, [("cleanup_last_error", 1)])
+    _safe_create_index(db.studyhub_retention_logs, [("deleted_at", -1)])
+
+    # Tanx Smart Storage Manager
+    _safe_create_index(db.storage_academic_years, "year_id", unique=True)
+    _safe_create_index(db.storage_academic_years, [("is_active", 1), ("is_archived", 1)])
+    _safe_create_index(db.storage_reservations, [("status", 1), ("expires_at", 1)])
+    _safe_create_index(db.storage_reservations, [("teacher_id", 1), ("status", 1)])
+    _safe_create_index(db.storage_audit_logs, [("created_at", -1)])
+    _safe_create_index(db.storage_audit_logs, [("event_type", 1), ("created_at", -1)])
+    _safe_create_index(db.storage_teacher_quotas, "teacher_id", unique=True)
+    _safe_create_index(db.storage_providers, "provider_id", unique=True)
+
     # Courses & Learning Platform
     _safe_create_index(db.courses, "slug", unique=True)
     _safe_create_index(db.courses, "category")

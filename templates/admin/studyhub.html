@@ -1,0 +1,212 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Tanx StudyHub Management{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+  <div>
+    <h1 style="font-size:1.5rem; font-weight:800; color:#FFFFFF; margin:0;">Tanx StudyHub — Admin Management</h1>
+    <p style="font-size:0.85rem; color:#9CA3AF; margin-top:4px;">Oversee uploaded notes, assignments, subjects, and private Supabase Storage (<code>{{ supabase_bucket }}</code>).</p>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <a href="{{ url_for('studyhub.admin_storage_dashboard') }}" class="btn btn-primary" style="background:#0EA5E9; color:#0F172A; padding:9px 14px; border-radius:8px; text-decoration:none; font-weight:800;">Smart Storage</a>
+    <a href="{{ url_for('studyhub.teacher_dashboard') }}" class="btn btn-primary" style="background:#6366F1; color:#FFFFFF; padding:9px 16px; border-radius:8px; text-decoration:none; font-weight:700;">+ Upload Material</a>
+  </div>
+</div>
+
+<!-- Metrics -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:20px;">
+  <div class="admin-card" style="padding:16px;">
+    <div style="font-size:0.75rem; color:#9CA3AF; font-weight:700;">TOTAL MATERIALS</div>
+    <div style="font-size:1.6rem; font-weight:800; color:#FFFFFF;">{{ total_materials }}</div>
+  </div>
+  <div class="admin-card" style="padding:16px;">
+    <div style="font-size:0.75rem; color:#9CA3AF; font-weight:700;">PUBLISHED</div>
+    <div style="font-size:1.6rem; font-weight:800; color:#10B981;">{{ published_count }}</div>
+  </div>
+  <div class="admin-card" style="padding:16px;">
+    <div style="font-size:0.75rem; color:#9CA3AF; font-weight:700;">DRAFTS</div>
+    <div style="font-size:1.6rem; font-weight:800; color:#F59E0B;">{{ draft_count }}</div>
+  </div>
+  <div class="admin-card" style="padding:16px;">
+    <div style="font-size:0.75rem; color:#9CA3AF; font-weight:700;">SUPABASE STORAGE</div>
+    <div style="font-size:0.9rem; font-weight:800; color:{% if supabase_has_service_role %}#10B981{% elif supabase_configured %}#F59E0B{% else %}#EF4444{% endif %}; margin-top:6px;">
+      {% if supabase_has_service_role %}Ready (Service Role){% elif supabase_configured %}Publishable Key Only{% else %}Not Configured{% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Filters -->
+<form method="GET" action="{{ url_for('studyhub.admin_dashboard') }}" class="admin-card" style="padding:14px; margin-bottom:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; align-items:end;">
+  <input type="text" name="q" value="{{ search_q }}" placeholder="Search title/subject..." style="padding:8px 10px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+  <select name="semester" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <option value="">All Semesters</option>
+    {% for s in range(1, 9) %}<option value="{{ s }}" {% if selected_semester == s|string %}selected{% endif %}>Sem {{ s }}</option>{% endfor %}
+  </select>
+  <select name="subject_id" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <option value="">All Subjects</option>
+    {% for sub in subjects %}<option value="{{ sub.id }}" {% if selected_subject == sub.id %}selected{% endif %}>{{ sub.name }}</option>{% endfor %}
+  </select>
+  <select name="teacher_id" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <option value="">All Teachers</option>
+    {% for u in uploaders %}<option value="{{ u.id }}" {% if selected_teacher == u.id %}selected{% endif %}>{{ u.name or u.email }}</option>{% endfor %}
+  </select>
+  <select name="status" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All Status</option>
+    <option value="published" {% if selected_status == 'published' %}selected{% endif %}>Published</option>
+    <option value="draft" {% if selected_status == 'draft' %}selected{% endif %}>Draft</option>
+  </select>
+  <button type="submit" style="background:#6366F1; color:#FFF; border:none; border-radius:6px; padding:8px 12px; font-weight:700; cursor:pointer;">Filter</button>
+</form>
+
+<!-- Materials Table -->
+<div class="admin-card" style="padding:18px; margin-bottom:22px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+    <div>
+      <h2 style="font-size:1.08rem; font-weight:800; color:#FFF; margin:0;">⏳ Expiring Materials &amp; Retention ({{ retention.retention_months }}-Month Policy)</h2>
+      <div style="font-size:0.78rem; color:#9CA3AF; margin-top:2px;">Automatic 24h cleanup deletes Supabase files first, then removes MongoDB records.</div>
+    </div>
+    <form method="POST" action="{{ url_for('studyhub.admin_run_retention_cleanup') }}">
+      <button type="submit" style="background:#F59E0B; color:#0F172A; border:none; border-radius:8px; padding:8px 14px; font-weight:800; cursor:pointer; font-size:0.8rem;">Run Cleanup Now</button>
+    </form>
+  </div>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px;">
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">EXPIRING ≤ 7 DAYS</div>
+      <div style="font-size:1.4rem; font-weight:800; color:#F59E0B;">{{ retention.expiring_7_count }}</div>
+    </div>
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">EXPIRING ≤ 30 DAYS</div>
+      <div style="font-size:1.4rem; font-weight:800; color:#38BDF8;">{{ retention.expiring_30_count }}</div>
+    </div>
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">EXPIRED AWAITING</div>
+      <div style="font-size:1.4rem; font-weight:800; color:#EF4444;">{{ retention.expired_awaiting_count }}</div>
+    </div>
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">TOTAL DELETED</div>
+      <div style="font-size:1.4rem; font-weight:800; color:#10B981;">{{ retention.total_deleted }}</div>
+    </div>
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">SPACE RECOVERED</div>
+      <div style="font-size:1.25rem; font-weight:800; color:#A5B4FC; margin-top:2px;">{{ retention.recovered_label }}</div>
+    </div>
+    <div style="background:#0F172A; border:1px solid #2D3A54; border-radius:10px; padding:12px;">
+      <div style="font-size:0.7rem; color:#9CA3AF; font-weight:700;">FAILED CLEANUPS</div>
+      <div style="font-size:1.4rem; font-weight:800; color:{% if retention.failed_count > 0 %}#EF4444{% else %}#10B981{% endif %};">{{ retention.failed_count }}</div>
+    </div>
+  </div>
+  {% if retention.failed_deletions %}
+  <div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.35); border-radius:10px; padding:12px; margin-bottom:12px;">
+    <div style="font-size:0.8rem; font-weight:800; color:#F87171; margin-bottom:6px;">Failed Deletion Operations Requiring Attention</div>
+    {% for fm in retention.failed_deletions %}
+    <div style="font-size:0.78rem; color:#FCA5A5; margin-bottom:4px;">
+      <strong>{{ fm.title }}</strong> — Attempts: {{ fm.cleanup_attempts }} — Error: {{ fm.cleanup_last_error }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if retention.expired_awaiting or retention.expiring_30 %}
+  <div style="overflow-x:auto;">
+    <table style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+      <thead>
+        <tr style="border-bottom:1px solid #2D3A54; text-align:left; color:#9CA3AF;">
+          <th style="padding:7px;">Material</th>
+          <th style="padding:7px;">Expires On (UTC)</th>
+          <th style="padding:7px;">Remaining</th>
+          <th style="padding:7px; text-align:right;">Admin Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for em in (retention.expired_awaiting + retention.expiring_30)[:15] %}
+        <tr style="border-bottom:1px solid #1F293D;">
+          <td style="padding:7px; color:#FFF;"><strong>{{ em.title }}</strong> <span style="color:#9CA3AF;">({{ em.subject_code }})</span></td>
+          <td style="padding:7px; color:#CBD5E1;">{{ em.expires_at_label }}</td>
+          <td style="padding:7px; color:{% if em.is_expired %}#EF4444{% elif em.days_until_expiry <= 7 %}#F59E0B{% else %}#38BDF8{% endif %}; font-weight:700;">
+            {% if em.is_expired %}Expired{% else %}{{ em.days_until_expiry }} day(s){% endif %}
+          </td>
+          <td style="padding:7px; text-align:right; white-space:nowrap;">
+            <form method="POST" action="{{ url_for('studyhub.admin_extend_retention', material_id=em.id) }}" style="display:inline;">
+              <input type="hidden" name="months" value="1">
+              <button type="submit" style="background:none;border:1px solid #38BDF8;color:#38BDF8;padding:2px 8px;border-radius:6px;cursor:pointer;font-size:0.72rem;">+1 Mo</button>
+            </form>
+            <form method="POST" action="{{ url_for('studyhub.teacher_delete', material_id=em.id) }}" style="display:inline;" onsubmit="return confirm('Delete immediately?');">
+              <button type="submit" style="background:none;border:1px solid #EF4444;color:#F87171;padding:2px 8px;border-radius:6px;cursor:pointer;font-size:0.72rem;margin-left:4px;">Delete Now</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="font-size:0.8rem; color:#9CA3AF;">No materials are expired or expiring within the next 30 days.</div>
+  {% endif %}
+</div>
+
+<div class="admin-card" style="padding:18px; margin-bottom:22px; overflow-x:auto;">
+  <h2 style="font-size:1.05rem; font-weight:800; color:#FFF; margin:0 0 12px;">All Uploaded Materials ({{ materials|length }})</h2>
+  <table style="width:100%; border-collapse:collapse; font-size:0.84rem;">
+    <thead>
+      <tr style="border-bottom:1px solid #2D3A54; text-align:left; color:#9CA3AF;">
+        <th style="padding:8px;">Title</th>
+        <th style="padding:8px;">Subject / Sem</th>
+        <th style="padding:8px;">Uploader</th>
+        <th style="padding:8px;">Type</th>
+        <th style="padding:8px;">Status</th>
+        <th style="padding:8px; text-align:right;">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in materials %}
+      <tr style="border-bottom:1px solid #1F293D;">
+        <td style="padding:8px;"><strong style="color:#FFF;">{{ m.title }}</strong><div style="font-size:0.74rem;color:#9CA3AF;">{{ m.file.original_name }} &bull; {{ m.file_size_label }}</div></td>
+        <td style="padding:8px;color:#CBD5E1;">{{ m.subject_name }} (Sem {{ m.semester }})</td>
+        <td style="padding:8px;color:#CBD5E1;">{{ m.uploader_name }}</td>
+        <td style="padding:8px;color:#A5B4FC;">{{ m.material_type }}</td>
+        <td style="padding:8px;">{% if m.is_published %}<span style="color:#10B981;font-weight:700;">Published</span>{% else %}<span style="color:#F59E0B;font-weight:700;">Draft</span>{% endif %}</td>
+        <td style="padding:8px; text-align:right; white-space:nowrap;">
+          <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" style="color:#38BDF8; margin-right:8px; text-decoration:none;">Download</a>
+          <form method="POST" action="{{ url_for('studyhub.teacher_toggle_publish', material_id=m.id) }}" style="display:inline;">
+            <button type="submit" style="background:none;border:1px solid #2D3A54;color:#FFF;padding:3px 8px;border-radius:6px;cursor:pointer;font-size:0.75rem;">{{ 'Unpublish' if m.is_published else 'Publish' }}</button>
+          </form>
+          <form method="POST" action="{{ url_for('studyhub.teacher_delete', material_id=m.id) }}" style="display:inline;" onsubmit="return confirm('Delete this material?');">
+            <button type="submit" style="background:none;border:1px solid #EF4444;color:#F87171;padding:3px 8px;border-radius:6px;cursor:pointer;font-size:0.75rem;margin-left:4px;">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" style="text-align:center; padding:18px; color:#9CA3AF;">No study materials match the current filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Subject Management -->
+<div class="admin-card" style="padding:18px;">
+  <h2 style="font-size:1.05rem; font-weight:800; color:#FFF; margin:0 0 12px;">Manage Subjects</h2>
+  <form method="POST" action="{{ url_for('studyhub.admin_create_subject') }}" style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:10px; margin-bottom:14px;">
+    <input type="text" name="name" required placeholder="Subject Name" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <input type="text" name="code" required placeholder="Code (e.g. CS301)" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <input type="text" name="department" value="CSE" placeholder="Dept" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+    <select name="semester" style="padding:8px; border-radius:6px; background:#0F172A; color:#FFF; border:1px solid #2D3A54;">
+      {% for s in range(1, 9) %}<option value="{{ s }}">Sem {{ s }}</option>{% endfor %}
+    </select>
+    <button type="submit" style="background:#10B981; color:#0F172A; border:none; border-radius:6px; padding:8px 14px; font-weight:800; cursor:pointer;">+ Add</button>
+  </form>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px;">
+    {% for sub in subjects %}
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border:1px solid #2D3A54; border-radius:8px;">
+      <div>
+        <div style="font-weight:700; font-size:0.84rem; color:#FFF;">{{ sub.name }}</div>
+        <div style="font-size:0.72rem; color:#9CA3AF;">{{ sub.code }} &bull; Sem {{ sub.semester }} &bull; {{ sub.department }}</div>
+      </div>
+      <form method="POST" action="{{ url_for('studyhub.admin_toggle_subject', subject_id=sub.id) }}">
+        <button type="submit" style="background:none; border:1px solid {% if sub.is_active %}#10B981{% else %}#EF4444{% endif %}; color:{% if sub.is_active %}#10B981{% else %}#F87171{% endif %}; font-size:0.7rem; font-weight:700; padding:3px 7px; border-radius:6px; cursor:pointer;">
+          {{ 'Active' if sub.is_active else 'Inactive' }}
+        </button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

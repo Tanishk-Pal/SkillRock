@@ -650,6 +650,14 @@
                 <i data-lucide="book-marked"></i>
                 <span>College Subjects</span>
             </a>
+            <a href="{{ url_for('studyhub.admin_dashboard') }}" class="admin-nav-item {% if request.endpoint == 'studyhub.admin_dashboard' %}active{% endif %}">
+                <i data-lucide="library"></i>
+                <span>Tanx StudyHub</span>
+            </a>
+            <a href="{{ url_for('studyhub.admin_storage_dashboard') }}" class="admin-nav-item {% if request.endpoint and 'admin_storage' in request.endpoint %}active{% endif %}">
+                <i data-lucide="hard-drive"></i>
+                <span>Smart Storage</span>
+            </a>
             <a href="{{ url_for('admin.skills_list') }}" class="admin-nav-item {% if 'skills' in request.endpoint %}active{% endif %}">
                 <i data-lucide="award"></i>
                 <span>Skills Directory</span>

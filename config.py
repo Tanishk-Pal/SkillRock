@@ -82,3 +82,24 @@ class Config:
     RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "rzp_live_TxhxjLBNvNoKme").strip()
     RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "0rMbDhcWrFr5dMKzxhszCfSt").strip()
 
+    # Supabase Storage Configuration (Tanx StudyHub — private bucket)
+    SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL") or "").strip().rstrip("/")
+    SUPABASE_PUBLISHABLE_KEY = (
+        os.getenv("SUPABASE_PUBLISHABLE_KEY")
+        or os.getenv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+        or os.getenv("SUPABASE_ANON_KEY")
+        or ""
+    ).strip()
+    SUPABASE_SERVICE_ROLE_KEY = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_SECRET_KEY")
+        or ""
+    ).strip()
+    SUPABASE_STUDYHUB_BUCKET = os.getenv("SUPABASE_STUDYHUB_BUCKET", "skillrock-study-materials").strip() or "skillrock-study-materials"
+    STUDYHUB_MAX_UPLOAD_MB = int(os.getenv("STUDYHUB_MAX_UPLOAD_MB", "25") or 25)
+    STUDYHUB_RETENTION_MONTHS = max(1, int(os.getenv("STUDYHUB_RETENTION_MONTHS", "4") or 4))
+    STUDYHUB_POOL_TOTAL_MB = max(10, int(os.getenv("STUDYHUB_POOL_TOTAL_MB", "500") or 500))
+    STUDYHUB_SAFETY_RESERVE_PCT = max(0, min(50, int(os.getenv("STUDYHUB_SAFETY_RESERVE_PCT", "15") or 15)))
+    STUDYHUB_DEFAULT_TEACHER_QUOTA_MB = max(1, int(os.getenv("STUDYHUB_DEFAULT_TEACHER_QUOTA_MB", "40") or 40))
+    STUDYHUB_DEFAULT_TEACHER_MAX_FILES = max(1, int(os.getenv("STUDYHUB_DEFAULT_TEACHER_MAX_FILES", "10") or 10))
+

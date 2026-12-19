@@ -16,6 +16,7 @@ from routes.bhavishya import bhavishya_bp
 from routes.notifications import notifications_bp
 from routes.challenge import challenge_bp
 from routes.teacher import teacher_bp
+from routes.studyhub import studyhub_bp
 
 __all__ = [
     "auth_bp",
@@ -36,4 +37,5 @@ __all__ = [
     "notifications_bp",
     "challenge_bp",
     "teacher_bp",
+    "studyhub_bp",
 ]
