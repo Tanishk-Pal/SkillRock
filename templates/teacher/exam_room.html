@@ -412,7 +412,7 @@
     </div>
 
     <!-- Live OpenCV Camera Proctoring Mini Widget -->
-    {% if assessment.integrity_settings.camera_proctoring %}
+    {% if assessment.integrity_settings.camera_proctoring and attempt._data.get('camera_present') is not sameas false %}
     <div id="proctorCameraWidget" style="position: fixed; bottom: 16px; left: 16px; z-index: 990; background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 12px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); width: 156px;">
         <video id="proctorLiveVideo" autoplay playsinline muted style="width: 138px; height: 96px; border-radius: 8px; background: #020617; object-fit: cover; display: block; transform: scaleX(-1);"></video>
         <div id="proctorCamStatus" style="font-size: 0.68rem; font-weight: 800; color: #10B981; margin-top: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
@@ -747,6 +747,18 @@
             }
         }
 
+        const NO_CAMERA_MODE = {{ 'true' if attempt._data.get('camera_present') is sameas false else 'false' }};
+        let cameraHealthy = (!INTEGRITY.camera_proctoring || NO_CAMERA_MODE);
+        let cameraBlockReason = "Please keep your camera ON and face clearly visible to submit the test.";
+
+        function _checkCameraBeforeSubmit() {
+            if (INTEGRITY.camera_proctoring && !NO_CAMERA_MODE && !cameraHealthy) {
+                alert("Submission Blocked: " + cameraBlockReason + "\n\nPlease turn ON your camera and verify your face before submitting.");
+                return false;
+            }
+            return true;
+        }
+
         function confirmSubmission() {
             flushActiveQuestionInput();
             let answered = 0;
@@ -763,6 +775,7 @@
             if (elAns) elAns.innerText = answered;
             if (elRev) elRev.innerText = marked;
             if (elUnans) elUnans.innerText = Math.max(0, QUESTIONS.length - answered);
+            if (!_checkCameraBeforeSubmit()) return;
             document.getElementById("submitConfirmModal").style.display = "flex";
         }
 
@@ -774,6 +787,7 @@
 
         function submitFinalExam() {
             if (isSubmitting) return;
+            if (!_checkCameraBeforeSubmit()) return;
             isSubmitting = true;
             flushActiveQuestionInput();
             clearTimeout(inputAutosaveTimer);
@@ -950,14 +964,31 @@
         }
 
         async function initExamProctorCamera() {
-            if (!INTEGRITY.camera_proctoring) return;
+            if (!INTEGRITY.camera_proctoring || NO_CAMERA_MODE) return;
             const video = document.getElementById("proctorLiveVideo");
             const statusEl = document.getElementById("proctorCamStatus");
             if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+            function _markTrackListeners() {
+                const track = proctorStream && proctorStream.getVideoTracks ? proctorStream.getVideoTracks()[0] : null;
+                if (!track) return;
+                track.onended = () => {
+                    cameraHealthy = false;
+                    cameraBlockReason = "Camera was turned off or disconnected.";
+                    if (statusEl) { statusEl.style.color = "#EF4444"; statusEl.innerText = "🔴 Camera Turned Off"; }
+                };
+                track.onmute = () => {
+                    cameraHealthy = false;
+                    cameraBlockReason = "Camera feed was stopped or blocked.";
+                    if (statusEl) { statusEl.style.color = "#EF4444"; statusEl.innerText = "🔴 Camera Off / Muted"; }
+                };
+            }
+
             try {
                 let savedCamId = "";
                 try { savedCamId = sessionStorage.getItem("skillrock_proctor_cam_id") || ""; } catch (e) {}
                 await openExamCameraStream(savedCamId);
+                _markTrackListeners();
                 await populateExamCameraSwitcher();
                 if (proctorMonitorStarted) return;
                 proctorMonitorStarted = true;
@@ -967,52 +998,82 @@
                 const ctx = canvas.getContext("2d");
 
                 setInterval(async () => {
-                    if (video.readyState < 2 || !video.videoWidth) return;
-                    const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
-                    if (submitOpen) return;
-                    const targetH = Math.max(120, Math.round((video.videoHeight / video.videoWidth) * 240));
-                    canvas.width = 240;
-                    canvas.height = targetH;
-                    ctx.drawImage(video, 0, 0, 240, targetH);
-                    const frame = canvas.toDataURL("image/jpeg", 0.65);
+                    if (isSubmitting) return;
+                    const track = proctorStream && proctorStream.getVideoTracks ? proctorStream.getVideoTracks()[0] : null;
+                    const isCamOff = !track || track.readyState !== "live" || track.muted || !video.videoWidth;
+
+                    let reqBody;
+                    if (isCamOff) {
+                        cameraHealthy = false;
+                        cameraBlockReason = "Camera is turned off or disconnected.";
+                        statusEl.style.color = "#EF4444";
+                        statusEl.innerText = "🔴 Camera Off!";
+                        reqBody = { camera_off: true };
+                    } else {
+                        const targetH = Math.max(120, Math.round((video.videoHeight / video.videoWidth) * 240));
+                        canvas.width = 240;
+                        canvas.height = targetH;
+                        ctx.drawImage(video, 0, 0, 240, targetH);
+                        reqBody = { frame: canvas.toDataURL("image/jpeg", 0.65) };
+                    }
+
                     try {
                         const r = await fetch(`/teacher/exam/${ATTEMPT_ID}/proctor-frame`, {
                             method: "POST",
                             credentials: "same-origin",
                             headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                            body: JSON.stringify({ frame })
+                            body: JSON.stringify(reqBody)
                         });
                         if (!r.ok) return;
                         const d = await r.json();
                         if (!d || d.closed) return;
+                        if (d.no_camera_mode) {
+                            cameraHealthy = true;
+                            return;
+                        }
                         if (d.cancelled && d.redirect_url) {
                             if (proctorStream) proctorStream.getTracks().forEach(t => t.stop());
                             alert(d.cancellation_reason || "Exam cancelled due to camera proctoring violations.");
                             window.location.href = d.redirect_url;
                             return;
                         }
+                        cameraHealthy = Boolean(d.camera_healthy);
                         if (d.warning_triggered) {
+                            cameraBlockReason = d.reason || "Camera proctoring violation detected.";
                             warningCount = d.warning_count;
                             document.getElementById("warningCounterDisplay").innerText = `${warningCount} / ${d.max_warnings}`;
                             document.getElementById("modalWarnCount").innerText = warningCount;
-                            document.getElementById("violationReason").innerText = d.reason || "Camera proctoring violation detected.";
+                            document.getElementById("violationReason").innerText = cameraBlockReason;
                             document.getElementById("integrityWarningModal").style.display = "flex";
+                        } else if (d.camera_off) {
+                            cameraBlockReason = "Camera is turned off or disconnected.";
+                            statusEl.style.color = "#EF4444";
+                            statusEl.innerText = `🔴 Camera Off (${d.anomaly_seconds}s/6s)`;
                         } else if (d.covered) {
+                            cameraBlockReason = "Camera is covered or blank.";
                             statusEl.style.color = "#F59E0B";
-                            statusEl.innerText = "🟡 Camera Covered";
-                        } else if (d.anomaly) {
+                            statusEl.innerText = `🟡 Covered (${d.anomaly_seconds}s/6s)`;
+                        } else if (d.multiple_faces) {
+                            cameraBlockReason = `${d.face_count} faces detected in frame.`;
                             statusEl.style.color = "#F59E0B";
-                            statusEl.innerText = d.multiple_faces ? `⚠️ ${d.face_count} Faces (${d.anomaly_seconds}s)` : `⚠️ Face Mismatch (${d.anomaly_seconds}s)`;
+                            statusEl.innerText = `⚠️ ${d.face_count} Faces (${d.anomaly_seconds}s/6s)`;
+                        } else if (d.face_match === false) {
+                            cameraBlockReason = "Different face detected in camera.";
+                            statusEl.style.color = "#F59E0B";
+                            statusEl.innerText = `⚠️ Mismatch (${d.anomaly_seconds}s/6s)`;
                         } else if (d.face_count === 0) {
-                            statusEl.style.color = "#94A3B8";
-                            statusEl.innerText = "🟡 Face Not Visible";
+                            cameraBlockReason = "Your face is not visible in the camera.";
+                            statusEl.style.color = "#F59E0B";
+                            statusEl.innerText = `🟡 No Face (${d.anomaly_seconds}s/6s)`;
                         } else {
                             statusEl.style.color = "#10B981";
                             statusEl.innerText = "🟢 Face Verified";
                         }
                     } catch (err) {}
-                }, 5000);
+                }, 2000);
             } catch (err) {
+                cameraHealthy = false;
+                cameraBlockReason = "Camera permission lost or unavailable.";
                 if (statusEl) {
                     statusEl.style.color = "#EF4444";
                     statusEl.innerText = "❌ Camera Blocked";

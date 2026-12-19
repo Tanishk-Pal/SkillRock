@@ -724,6 +724,8 @@ class CollegeAssessmentAttempt:
             "cancellation_reason": self.cancellation_reason,
             "cancelled_at": self.cancelled_at,
             "webcam_verified": self.webcam_verified,
+            "camera_present": bool(self._data.get("camera_present", True)),
+            "proctor_anomaly_started_at": self._data.get("proctor_anomaly_started_at"),
             "score": self.score,
             "max_score": self.max_score,
             "percentage": self.percentage,

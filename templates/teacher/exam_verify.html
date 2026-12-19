@@ -73,6 +73,7 @@
         <!-- Verification Form -->
         <form id="examVerifyForm" method="POST" action="{{ url_for('teacher.student_take_assessment', assessment_slug=assessment.slug) }}" style="display: flex; flex-direction: column; gap: 18px;">
             <input type="hidden" name="proctor_ref_photo" id="proctorRefPhotoInput" value="">
+            <input type="hidden" name="no_camera_detected" id="noCameraDetectedInput" value="0">
 
             <div style="font-size: 1rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
                 <i data-lucide="user-check" style="color: #10B981; width: 18px; height: 18px;"></i>
@@ -245,25 +246,55 @@
         }
     }
 
+    async function allowNoCameraFallback(reasonText) {
+        const badge = document.getElementById("camStatusBadge");
+        const hint = document.getElementById("camHintText");
+        const btn = document.getElementById("capturePhotoBtn");
+        const beginBtn = document.getElementById("beginExamBtn");
+        const video = document.getElementById("verifyCamVideo");
+        document.getElementById("noCameraDetectedInput").value = "1";
+        if (video) video.style.display = "none";
+        if (btn) btn.style.display = "none";
+        badge.innerText = "ℹ️ No Webcam Detected";
+        badge.style.background = "rgba(56,189,248,0.2)";
+        badge.style.color = "#38BDF8";
+        hint.innerText = reasonText || "No webcam found on this computer. You may proceed directly to the examination (full-screen and anti-cheat rules still apply).";
+        beginBtn.disabled = false;
+        beginBtn.style.opacity = "1";
+        beginBtn.style.cursor = "pointer";
+    }
+
     async function initVerifyCamera() {
         if (!CAM_REQUIRED) return;
         const badge = document.getElementById("camStatusBadge");
         const hint = document.getElementById("camHintText");
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            badge.innerText = "❌ Camera Unsupported";
-            badge.style.background = "rgba(239,68,68,0.2)";
-            badge.style.color = "#F87171";
-            hint.innerText = "Your browser does not support camera access. Please open this page in Chrome/Edge/Safari over HTTPS.";
+            await allowNoCameraFallback("No camera interface available on this device/browser. You may proceed without camera (full-screen & tab-switch monitoring stay active).");
             return;
+        }
+        // Check if any webcam hardware exists on this device first
+        if (navigator.mediaDevices.enumerateDevices) {
+            try {
+                const devs = await navigator.mediaDevices.enumerateDevices();
+                const hasCam = devs.some(d => d.kind === "videoinput");
+                if (!hasCam) {
+                    await allowNoCameraFallback("No webcam hardware detected on this computer. You may attempt the test directly without a camera.");
+                    return;
+                }
+            } catch (e) {}
         }
         try {
             await startCameraStream("");
             await populateCameraDevices();
         } catch (err) {
+            if (err && (err.name === "NotFoundError" || err.name === "DevicesNotFoundError")) {
+                await allowNoCameraFallback("No webcam found on this computer. You may attempt the test directly without a camera.");
+                return;
+            }
             badge.innerText = "❌ Camera Permission Blocked";
             badge.style.background = "rgba(239,68,68,0.2)";
             badge.style.color = "#F87171";
-            hint.innerText = "Camera permission is required to start this test. Allow camera access in browser settings and reload.";
+            hint.innerText = "A webcam was detected on your device. Camera permission is required to start this test — please allow camera access in browser settings and reload.";
         }
     }
 

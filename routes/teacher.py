@@ -1964,8 +1964,9 @@ def student_take_assessment(assessment_slug):
             )
 
         cam_required = bool((assessment.integrity_settings or {}).get("camera_proctoring", True))
+        no_camera_detected = request.form.get("no_camera_detected", "0") == "1"
         ref_photo_b64 = request.form.get("proctor_ref_photo", "").strip()
-        if cam_required and not ref_photo_b64 and not current_app.config.get("TESTING"):
+        if cam_required and not no_camera_detected and not ref_photo_b64 and not current_app.config.get("TESTING"):
             flash("Camera verification photo is required to begin this examination.", "warning")
             return render_template(
                 "teacher/exam_verify.html",
@@ -2007,6 +2008,7 @@ def student_take_assessment(assessment_slug):
             "duration_minutes": assessment.duration_minutes,
             "deadline_at": deadline,
             "assigned_question_ids": assigned_question_ids,
+            "camera_present": (not no_camera_detected),
             "responses": {},
             "integrity_events": []
         }).save()
@@ -2122,7 +2124,8 @@ def student_validate_proctor_photo():
 def student_proctor_frame(attempt_id):
     """
     Analyzes a periodic webcam frame with OpenCV against the candidate's reference photo.
-    Triggers an integrity warning if a different person or 2+ faces persist for 35 seconds (30-40s window).
+    Triggers an integrity warning if camera is turned off, covered, no face, 2+ faces,
+    or a different person persists continuously for >= 6 seconds.
     """
     attempt = CollegeAssessmentAttempt.get_by_id(attempt_id)
     if not attempt or attempt.user_id != str(current_user.id):
@@ -2130,18 +2133,46 @@ def student_proctor_frame(attempt_id):
     if attempt.status != CollegeAssessmentAttempt.STATUS_IN_PROGRESS:
         return jsonify({"ok": False, "closed": True}), 200
 
-    payload = request.get_json(silent=True) or {}
-    frame_b64 = payload.get("frame", "")
-    try:
-        from services.proctor_cv import analyze_exam_frame, delete_reference_photo
-        res = analyze_exam_frame(attempt_id, frame_b64)
-    except Exception as exc:
-        current_app.logger.exception("proctor-frame failed: %s", exc)
-        return jsonify({"ok": False, "error": "cv_error"}), 200
-    if not res.get("ok"):
-        return jsonify(res), 200
+    # No-webcam desktop exception: skip camera enforcement when device had no webcam at start
+    if attempt._data.get("camera_present") is False:
+        return jsonify({"ok": True, "no_camera_mode": True, "camera_healthy": True, "warning_triggered": False}), 200
 
-    anomaly = bool(res.get("multiple_faces") or (res.get("face_match") is False))
+    payload = request.get_json(silent=True) or {}
+    camera_off_flag = bool(payload.get("camera_off", False))
+    frame_b64 = payload.get("frame", "")
+
+    if camera_off_flag:
+        res = {
+            "ok": True,
+            "face_count": 0,
+            "multiple_faces": False,
+            "no_face": True,
+            "covered": False,
+            "camera_off": True,
+            "face_match": None,
+            "similarity": 0.0,
+        }
+    else:
+        try:
+            from services.proctor_cv import analyze_exam_frame, delete_reference_photo
+            res = analyze_exam_frame(attempt_id, frame_b64)
+        except Exception as exc:
+            current_app.logger.exception("proctor-frame failed: %s", exc)
+            return jsonify({"ok": False, "error": "cv_error"}), 200
+        if not res.get("ok"):
+            return jsonify(res), 200
+        res["camera_off"] = False
+
+    from services.proctor_cv import delete_reference_photo
+
+    anomaly = bool(
+        res.get("camera_off")
+        or res.get("covered")
+        or res.get("no_face")
+        or res.get("face_count", 0) == 0
+        or res.get("multiple_faces")
+        or (res.get("face_match") is False)
+    )
     now = datetime.now(timezone.utc)
     anomaly_started = attempt._data.get("proctor_anomaly_started_at")
 
@@ -2168,15 +2199,24 @@ def student_proctor_frame(attempt_id):
                 anomaly_started = anomaly_started.replace(tzinfo=timezone.utc)
             elapsed = (now - anomaly_started).total_seconds()
 
-        if elapsed >= 35.0:
+        if elapsed >= 6.0:
             attempt._data["proctor_anomaly_started_at"] = None
             attempt.save()
-            if res.get("multiple_faces"):
+            if res.get("camera_off"):
+                ev_type = "camera_off"
+                reason = "Camera turned off or disconnected for 6+ seconds."
+            elif res.get("covered"):
+                ev_type = "camera_covered"
+                reason = "Camera was covered or showing a blank screen for 6+ seconds."
+            elif res.get("multiple_faces"):
                 ev_type = "camera_multiple_faces"
-                reason = f"Multiple faces ({res.get('face_count')}) detected in camera for 35+ seconds."
-            else:
+                reason = f"Multiple faces ({res.get('face_count')}) detected in camera for 6+ seconds."
+            elif res.get("face_match") is False:
                 ev_type = "camera_face_mismatch"
-                reason = "Different person / face mismatch detected in camera for 35+ seconds."
+                reason = "Different person / face mismatch detected in camera for 6+ seconds."
+            else:
+                ev_type = "camera_no_face"
+                reason = "Candidate face not visible in camera for 6+ seconds."
             recorded, count, cancelled = attempt.add_integrity_event(ev_type, details=reason, max_warnings=max_warn)
             warning_triggered = True
             if cancelled:
@@ -2192,9 +2232,11 @@ def student_proctor_frame(attempt_id):
         "face_count": res.get("face_count", 0),
         "multiple_faces": res.get("multiple_faces", False),
         "covered": res.get("covered", False),
+        "camera_off": res.get("camera_off", False),
         "face_match": res.get("face_match"),
         "similarity": res.get("similarity", 0.0),
         "anomaly": anomaly,
+        "camera_healthy": (not anomaly),
         "anomaly_seconds": int(elapsed),
         "warning_triggered": warning_triggered,
         "recorded": recorded,

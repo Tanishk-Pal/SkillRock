@@ -277,7 +277,7 @@ def analyze_exam_frame(attempt_id, b64_data):
     largest_live = max(faces, key=lambda b: int(b[2]) * int(b[3]))
     largest_ref = max(ref_faces, key=lambda b: int(b[2]) * int(b[3]))
     similarity = _compare_faces(ref_gray, largest_ref, gray, largest_live)
-    face_match = similarity >= 0.42
+    face_match = similarity >= 0.45
 
     return {
         "ok": True,

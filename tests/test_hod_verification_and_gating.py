@@ -575,21 +575,41 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         attempt = CollegeAssessmentAttempt(att_doc)
         self.assertTrue(proctor_cv.has_reference_photo(str(attempt.id)))
 
-        # 2 faces appear at t=0 -> starts timer, no warning yet
+        # 2 faces appear at t=0 -> starts timer, no warning yet, camera_healthy=False
         with patch("services.proctor_cv._detect_faces", return_value=[(20, 20, 60, 60), (140, 20, 60, 60)]):
             r1 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"frame": b64_img}).get_json()
             self.assertTrue(r1["anomaly"])
+            self.assertFalse(r1["camera_healthy"])
             self.assertFalse(r1["warning_triggered"])
 
-        # Simulate 36 seconds elapsed with 2+ faces -> warning triggers
+        # Simulate 7 seconds elapsed with 2+ faces -> 6s warning triggers
         self.db.college_assessment_attempts.update_one(
             {"_id": attempt._id},
-            {"$set": {"proctor_anomaly_started_at": datetime.now(timezone.utc) - timedelta(seconds=36)}}
+            {"$set": {"proctor_anomaly_started_at": datetime.now(timezone.utc) - timedelta(seconds=7)}}
         )
         with patch("services.proctor_cv._detect_faces", return_value=[(20, 20, 60, 60), (140, 20, 60, 60)]):
             r2 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"frame": b64_img}).get_json()
             self.assertTrue(r2["warning_triggered"])
             self.assertEqual(r2["warning_count"], 1)
+
+        # Camera turned off for 7 seconds (past 4s integrity cooldown) -> triggers 2nd warning
+        r_off1 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"camera_off": True}).get_json()
+        self.assertTrue(r_off1["camera_off"])
+        self.assertFalse(r_off1["camera_healthy"])
+        att_cur = self.db.college_assessment_attempts.find_one({"_id": attempt._id})
+        ev_list = att_cur.get("integrity_events", [])
+        if ev_list:
+            ev_list[-1]["timestamp"] = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+        self.db.college_assessment_attempts.update_one(
+            {"_id": attempt._id},
+            {"$set": {
+                "proctor_anomaly_started_at": datetime.now(timezone.utc) - timedelta(seconds=7),
+                "integrity_events": ev_list,
+            }}
+        )
+        r_off2 = self.client.post(f"/teacher/exam/{attempt.id}/proctor-frame", json={"camera_off": True}).get_json()
+        self.assertTrue(r_off2["warning_triggered"])
+        self.assertEqual(r_off2["warning_count"], 2)
 
         # Submit exam -> reference photo is automatically deleted ($unset from MongoDB)
         sub = self.client.post(
@@ -599,6 +619,34 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         )
         self.assertEqual(sub.status_code, 200)
         self.assertFalse(proctor_cv.has_reference_photo(str(attempt.id)))
+
+        # Desktop without webcam exception (no_camera_detected=1) allows test cleanly without camera warnings
+        no_cam_stu = User({
+            "name": "Desktop Student",
+            "email": "desktop@skillrock.test",
+            "role": "student",
+            "is_verified": True,
+            "college": "Bansal College Of Engineering",
+            "branch": "CSE",
+            "year": "1st Year",
+            "semester": 1,
+            "hod_approval_status": "approved",
+        }).save()
+        self._login_session(no_cam_stu)
+        nc_resp = self.client.post(f"/teacher/exam/{self.test_yr1.slug}", data={
+            "student_name": no_cam_stu.name,
+            "enrollment_no": "0101CS221100",
+            "student_email": no_cam_stu.email,
+            "semester": "1",
+            "no_camera_detected": "1",
+        }, follow_redirects=False)
+        self.assertEqual(nc_resp.status_code, 200)
+        nc_doc = self.db.college_assessment_attempts.find_one({"user_id": str(no_cam_stu.id)})
+        self.assertIs(nc_doc["camera_present"], False)
+        nc_frame = self.client.post(f"/teacher/exam/{nc_doc['_id']}/proctor-frame", json={"camera_off": True}).get_json()
+        self.assertTrue(nc_frame["no_camera_mode"])
+        self.assertTrue(nc_frame["camera_healthy"])
+        self.assertFalse(nc_frame["warning_triggered"])
 
 
 if __name__ == "__main__":
