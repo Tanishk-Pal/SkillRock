@@ -235,6 +235,9 @@
         const hint = document.getElementById("camHintText");
         try {
             await startCameraStream(deviceId);
+            if (deviceId) {
+                try { sessionStorage.setItem("skillrock_proctor_cam_id", deviceId); } catch (e) {}
+            }
             retakeVerifyPhoto();
             hint.innerText = "Camera switched. Position your face clearly and tap Capture & Verify Face.";
         } catch (err) {
@@ -318,6 +321,11 @@
                 return;
             }
             if (data && data.ok) {
+                try {
+                    const activeTrack = verifyStream && verifyStream.getVideoTracks()[0];
+                    const curId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : "";
+                    if (curId) sessionStorage.setItem("skillrock_proctor_cam_id", curId);
+                } catch (e) {}
                 document.getElementById("proctorRefPhotoInput").value = dataUrl;
                 snap.src = dataUrl;
                 snap.style.display = "block";

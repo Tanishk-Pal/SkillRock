@@ -413,11 +413,12 @@
 
     <!-- Live OpenCV Camera Proctoring Mini Widget -->
     {% if assessment.integrity_settings.camera_proctoring %}
-    <div id="proctorCameraWidget" style="position: fixed; bottom: 16px; left: 16px; z-index: 990; background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 12px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); width: 152px;">
-        <video id="proctorLiveVideo" autoplay playsinline muted style="width: 134px; height: 96px; border-radius: 8px; background: #020617; object-fit: cover; display: block; transform: scaleX(-1);"></video>
+    <div id="proctorCameraWidget" style="position: fixed; bottom: 16px; left: 16px; z-index: 990; background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(56, 189, 248, 0.4); border-radius: 12px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); width: 156px;">
+        <video id="proctorLiveVideo" autoplay playsinline muted style="width: 138px; height: 96px; border-radius: 8px; background: #020617; object-fit: cover; display: block; transform: scaleX(-1);"></video>
         <div id="proctorCamStatus" style="font-size: 0.68rem; font-weight: 800; color: #10B981; margin-top: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
             🟢 OpenCV Active
         </div>
+        <select id="proctorCamSwitcher" onchange="switchExamCamera(this.value)" style="display: none; width: 100%; margin-top: 5px; font-size: 0.65rem; padding: 2px 4px; border-radius: 5px; background: #0F172A; color: #E2E8F0; border: 1px solid rgba(255,255,255,0.18);"></select>
     </div>
     {% endif %}
 
@@ -892,28 +893,74 @@
 
         // OpenCV Live Face Monitoring (checks every 5s; triggers warning if anomaly persists >= 35s)
         let proctorStream = null;
+        let proctorMonitorStarted = false;
+
+        async function openExamCameraStream(preferredDeviceId) {
+            const video = document.getElementById("proctorLiveVideo");
+            if (proctorStream) {
+                proctorStream.getTracks().forEach(t => t.stop());
+                proctorStream = null;
+            }
+            const constraintsList = [];
+            if (preferredDeviceId) {
+                constraintsList.push(
+                    { video: { deviceId: { exact: preferredDeviceId }, width: { ideal: 320 }, height: { ideal: 240 } }, audio: false },
+                    { video: { deviceId: { exact: preferredDeviceId } }, audio: false }
+                );
+            }
+            constraintsList.push(
+                { video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false },
+                { video: { facingMode: "user" }, audio: false },
+                { video: true, audio: false }
+            );
+            for (const c of constraintsList) {
+                try {
+                    proctorStream = await navigator.mediaDevices.getUserMedia(c);
+                    break;
+                } catch (e) {}
+            }
+            if (!proctorStream) throw new Error("No camera stream");
+            video.srcObject = proctorStream;
+            video.setAttribute("playsinline", "true");
+            video.muted = true;
+            try { await video.play(); } catch (e) {}
+        }
+
+        async function populateExamCameraSwitcher() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const cams = devices.filter(d => d.kind === "videoinput");
+                const sel = document.getElementById("proctorCamSwitcher");
+                if (cams.length > 1 && sel) {
+                    sel.innerHTML = cams.map((c, idx) => `<option value="${c.deviceId}">${c.label || ("Cam " + (idx + 1))}</option>`).join("");
+                    const activeTrack = proctorStream && proctorStream.getVideoTracks()[0];
+                    const curId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : "";
+                    if (curId) sel.value = curId;
+                    sel.style.display = "block";
+                }
+            } catch (e) {}
+        }
+
+        async function switchExamCamera(deviceId) {
+            try {
+                await openExamCameraStream(deviceId);
+                try { sessionStorage.setItem("skillrock_proctor_cam_id", deviceId); } catch (e) {}
+            } catch (e) {}
+        }
+
         async function initExamProctorCamera() {
             if (!INTEGRITY.camera_proctoring) return;
             const video = document.getElementById("proctorLiveVideo");
             const statusEl = document.getElementById("proctorCamStatus");
             if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
             try {
-                const constraintsList = [
-                    { video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false },
-                    { video: { facingMode: "user" }, audio: false },
-                    { video: true, audio: false }
-                ];
-                for (const c of constraintsList) {
-                    try {
-                        proctorStream = await navigator.mediaDevices.getUserMedia(c);
-                        break;
-                    } catch (e) {}
-                }
-                if (!proctorStream) throw new Error("No camera stream");
-                video.srcObject = proctorStream;
-                video.setAttribute("playsinline", "true");
-                video.muted = true;
-                try { await video.play(); } catch (e) {}
+                let savedCamId = "";
+                try { savedCamId = sessionStorage.getItem("skillrock_proctor_cam_id") || ""; } catch (e) {}
+                await openExamCameraStream(savedCamId);
+                await populateExamCameraSwitcher();
+                if (proctorMonitorStarted) return;
+                proctorMonitorStarted = true;
                 const canvas = document.createElement("canvas");
                 canvas.width = 240;
                 canvas.height = 180;
