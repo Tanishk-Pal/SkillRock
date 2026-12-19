@@ -46,7 +46,7 @@ def get_supabase_config():
         svc = (current_app.config.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
         pub = (current_app.config.get("SUPABASE_PUBLISHABLE_KEY") or "").strip()
         bucket = (current_app.config.get("SUPABASE_STUDYHUB_BUCKET") or "skillrock-study-materials").strip()
-        max_mb = int(current_app.config.get("STUDYHUB_MAX_UPLOAD_MB") or 25)
+        max_mb = int(current_app.config.get("STUDYHUB_MAX_UPLOAD_MB") or 40)
     except RuntimeError:
         url = (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL") or "").strip().rstrip("/")
         svc = (
@@ -61,7 +61,7 @@ def get_supabase_config():
             or ""
         ).strip()
         bucket = (os.getenv("SUPABASE_STUDYHUB_BUCKET") or "skillrock-study-materials").strip()
-        max_mb = int(os.getenv("STUDYHUB_MAX_UPLOAD_MB") or 25)
+        max_mb = int(os.getenv("STUDYHUB_MAX_UPLOAD_MB") or 40)
 
     if svc:
         key, kind = svc, "service_role"
@@ -126,11 +126,15 @@ def validate_upload_file(file_storage, max_bytes=None):
     if raw_mime and raw_mime not in ALLOWED_MIME_TYPES:
         return False, f"Unsupported MIME type ({raw_mime}). Allowed: PDF, DOC, DOCX, JPG, JPEG, PNG."
 
-    head = stream.read(16)
+    head = stream.read(1024)
     stream.seek(0)
-    expected_sigs = _MAGIC_SIGNATURES.get(ext, ())
-    if expected_sigs and not any(head.startswith(sig) for sig in expected_sigs):
-        return False, f"File content does not match the .{ext.upper()} format."
+    if ext == "pdf":
+        if b"%PDF-" not in head:
+            return False, "File content does not match the .PDF format."
+    else:
+        expected_sigs = _MAGIC_SIGNATURES.get(ext, ())
+        if expected_sigs and not any(head.startswith(sig) for sig in expected_sigs):
+            return False, f"File content does not match the .{ext.upper()} format."
 
     data = stream.read()
     stream.seek(0)

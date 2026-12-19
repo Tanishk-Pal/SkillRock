@@ -136,7 +136,12 @@
         <input type="file" id="studyFileInput" name="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" style="display:none;" required>
         <i data-lucide="file-up" style="width:28px;height:28px;color:#6366F1;margin-bottom:6px;"></i>
         <div style="font-weight:700; color:var(--text-primary);">Drag &amp; drop a file here, or click to browse</div>
-        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">Supported: PDF, DOC, DOCX, JPG, JPEG, PNG (Max {{ max_upload_mb }} MB)</div>
+        <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">
+          Supported: PDF, DOC, DOCX, JPG, JPEG, PNG &bull; <strong style="color:#F59E0B;">Maximum {{ max_upload_mb or 40 }} MB per file</strong>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
+          Only files up to {{ max_upload_mb or 40 }} MB can be uploaded. Please compress larger PDFs before uploading.
+        </div>
         <div id="filePreview" style="margin-top:8px; font-size:0.84rem; font-weight:700; color:#059669;"></div>
       </div>
 
@@ -260,8 +265,15 @@
   }
   function showFilePreview(f) {
     if (!f) { preview.textContent = ""; return; }
-    const mb = (f.size / (1024 * 1024)).toFixed(2);
-    preview.textContent = `Selected: ${f.name} (${mb} MB)`;
+    const maxMb = {{ max_upload_mb or 40 }};
+    const mb = f.size / (1024 * 1024);
+    if (mb > maxMb) {
+      preview.style.color = "#DC2626";
+      preview.textContent = `❌ ${f.name} (${mb.toFixed(2)} MB) exceeds the ${maxMb} MB limit. Please upload a file up to ${maxMb} MB.`;
+      return;
+    }
+    preview.style.color = "#059669";
+    preview.textContent = `Selected: ${f.name} (${mb.toFixed(2)} MB / max ${maxMb} MB)`;
   }
   fileInput.addEventListener("change", () => showFilePreview(fileInput.files[0]));
   dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
@@ -288,6 +300,15 @@
   form.addEventListener("submit", function(e) {
     e.preventDefault();
     if (!fileInput.files.length) { alert("Please select a file to upload."); return; }
+    const maxMb = {{ max_upload_mb or 40 }};
+    if (fileInput.files[0].size > maxMb * 1024 * 1024) {
+      const msgEl0 = document.getElementById("uploadMsg");
+      msgEl0.style.display = "block";
+      msgEl0.style.background = "rgba(239,68,68,0.14)";
+      msgEl0.style.color = "#DC2626";
+      msgEl0.textContent = `Only files up to ${maxMb} MB can be uploaded. Please compress or choose a smaller file.`;
+      return;
+    }
     const fd = new FormData(form);
     fd.set("publish_action", clickedAction);
     const msgEl = document.getElementById("uploadMsg");
@@ -324,7 +345,7 @@
         msgEl.style.display = "block";
         msgEl.style.background = "rgba(239,68,68,0.14)";
         msgEl.style.color = "#DC2626";
-        msgEl.textContent = data.error || "Upload failed. Please check the file and try again.";
+        msgEl.textContent = data.error || `Upload failed (HTTP ${activeXhr.status}). Please try again.`;
       }
     };
     activeXhr.onerror = function() {

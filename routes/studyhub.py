@@ -293,7 +293,9 @@ def teacher_dashboard():
     sb_cfg = get_supabase_config()
     try:
         teacher_quota = get_teacher_quota_status(current_user)
-    except Exception:
+    except Exception as exc:
+        from flask import current_app
+        current_app.logger.exception("StudyHub get_teacher_quota_status failed: %s", exc)
         teacher_quota = None
 
     return render_template(
@@ -314,6 +316,20 @@ def teacher_dashboard():
 @studyhub_bp.route("/studyhub/teacher/upload", methods=["POST"])
 @login_required
 def teacher_upload():
+    reservation_id = None
+    try:
+        return _handle_teacher_upload_inner()
+    except Exception as exc:
+        from flask import current_app
+        current_app.logger.exception("StudyHub teacher_upload crashed: %s", exc)
+        err_msg = f"Upload failed on server ({type(exc).__name__}): {str(exc)[:180]}"
+        if _wants_json():
+            return jsonify({"ok": False, "error": err_msg}), 500
+        flash(err_msg, "danger")
+        return redirect(url_for("studyhub.teacher_dashboard"))
+
+
+def _handle_teacher_upload_inner():
     if not _is_faculty(current_user):
         if _wants_json():
             return jsonify({"ok": False, "error": "Faculty privileges required."}), 403

@@ -96,7 +96,7 @@ class Config:
         or ""
     ).strip()
     SUPABASE_STUDYHUB_BUCKET = os.getenv("SUPABASE_STUDYHUB_BUCKET", "skillrock-study-materials").strip() or "skillrock-study-materials"
-    STUDYHUB_MAX_UPLOAD_MB = int(os.getenv("STUDYHUB_MAX_UPLOAD_MB", "25") or 25)
+    STUDYHUB_MAX_UPLOAD_MB = int(os.getenv("STUDYHUB_MAX_UPLOAD_MB", "40") or 40)
     STUDYHUB_RETENTION_MONTHS = max(1, int(os.getenv("STUDYHUB_RETENTION_MONTHS", "4") or 4))
     STUDYHUB_POOL_TOTAL_MB = max(10, int(os.getenv("STUDYHUB_POOL_TOTAL_MB", "500") or 500))
     STUDYHUB_SAFETY_RESERVE_PCT = max(0, min(50, int(os.getenv("STUDYHUB_SAFETY_RESERVE_PCT", "15") or 15)))
