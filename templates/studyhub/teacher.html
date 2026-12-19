@@ -197,7 +197,7 @@
             </td>
             <td style="padding:10px; text-align:right; white-space:nowrap;">
               <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Download</a>
-              <button type="button" onclick='openEditModal({{ m.to_public_dict()|tojson }})' class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Edit</button>
+              <button type="button" data-mat="{{ m.to_public_dict()|tojson|forceescape }}" onclick="openEditModalFromBtn(this)" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Edit</button>
               <form method="POST" action="{{ url_for('studyhub.teacher_toggle_publish', material_id=m.id) }}" style="display:inline;">
                 <button type="submit" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">{{ 'Unpublish' if m.is_published else 'Publish' }}</button>
               </form>
@@ -339,6 +339,11 @@
     activeXhr.send(fd);
   });
 
+  function openEditModalFromBtn(btn) {
+    try {
+      openEditModal(JSON.parse(btn.getAttribute("data-mat") || "{}"));
+    } catch (e) {}
+  }
   function openEditModal(m) {
     document.getElementById("editMatForm").action = `/studyhub/teacher/materials/${m.id}/edit`;
     document.getElementById("emTitle").value = m.title || "";

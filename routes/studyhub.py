@@ -118,9 +118,16 @@ def _parse_due_date(raw):
 
 def _get_subjects(active_only=True):
     db = get_db()
-    query = {"is_active": True} if active_only else {}
-    docs = list(db.academic_subjects.find(query).sort([("semester", 1), ("name", 1)]))
-    return [AcademicSubject(d) for d in docs]
+    query = {"is_active": {"$ne": False}} if active_only else {}
+    docs = list(db.academic_subjects.find(query))
+    items = []
+    for d in docs:
+        try:
+            items.append(AcademicSubject(d))
+        except Exception:
+            continue
+    items.sort(key=lambda s: (int(s.semester or 1), str(s.name or "").lower()))
+    return items
 
 
 def _get_accessible_materials_for_student(user, semester="", subject_id="", unit="", category="", q=""):
@@ -284,6 +291,10 @@ def teacher_dashboard():
     materials = [StudyMaterial(d) for d in docs]
     subjects = _get_subjects(active_only=True)
     sb_cfg = get_supabase_config()
+    try:
+        teacher_quota = get_teacher_quota_status(current_user)
+    except Exception:
+        teacher_quota = None
 
     return render_template(
         "studyhub/teacher.html",
@@ -296,7 +307,7 @@ def teacher_dashboard():
         supabase_has_service_role=sb_cfg["has_service_role"],
         supabase_bucket=sb_cfg["bucket"],
         retention_months=get_retention_months(),
-        teacher_quota=get_teacher_quota_status(current_user),
+        teacher_quota=teacher_quota,
     )
 
 

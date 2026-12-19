@@ -23,7 +23,10 @@ class AcademicSubject:
         self.code = self._data.get("code", "")
         self.year = str(self._data.get("year", "1"))  # "1", "2", "3", "4"
         self.department = self._data.get("department", "Computer Science & Engineering")
-        self.semester = int(self._data.get("semester", 1))
+        try:
+            self.semester = int(self._data.get("semester") or 1)
+        except (TypeError, ValueError):
+            self.semester = 1
         self.description = self._data.get("description", "")
         self.teacher_ids = [str(tid) for tid in self._data.get("teacher_ids", [])]
         self.teacher_name = self._data.get("teacher_name", "Department Faculty")
@@ -344,7 +347,10 @@ class CollegeAssessment:
         self.subject_name = self._data.get("subject_name", "")
         self.subject_code = self._data.get("subject_code", "")
         self.academic_year = str(self._data.get("academic_year", "1"))  # "1", "2", "3", "4"
-        self.semester = int(self._data.get("semester", 1))
+        try:
+            self.semester = int(self._data.get("semester") or 1)
+        except (TypeError, ValueError):
+            self.semester = 1
         self.department = self._data.get("department", "Computer Science & Engineering")
         self.college = self._data.get("college", "") or ""
         self.class_section = self._data.get("class_section", "All Sections")
@@ -580,7 +586,10 @@ class CollegeAssessmentAttempt:
         self.user_email = self._data.get("user_email", "")
         self.roll_number = self._data.get("roll_number", "") or self._data.get("enrollment", "")
         self.enrollment = self.roll_number
-        self.semester = int(self._data.get("semester", 1))
+        try:
+            self.semester = int(self._data.get("semester") or 1)
+        except (TypeError, ValueError):
+            self.semester = 1
         self.assessment_id = str(self._data.get("assessment_id", ""))
         self.assessment_title = self._data.get("assessment_title", "")
         self.subject_id = str(self._data.get("subject_id", ""))
