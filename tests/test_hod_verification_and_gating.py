@@ -545,7 +545,16 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.student.save()
         self._login_session(self.student)
 
-        # Create dummy JPEG frame
+        # Unmocked real OpenCV 4.x check: CascadeClassifier loads & rejects solid orange/blank shutter frame
+        orange = np.full((180, 240, 3), (0, 140, 255), dtype=np.uint8)
+        _, obuf = cv2.imencode(".jpg", orange)
+        ob64 = "data:image/jpeg;base64," + base64.b64encode(obuf.tobytes()).decode("ascii")
+        vres = self.client.post("/teacher/exam/validate-photo", json={"photo": ob64})
+        self.assertEqual(vres.status_code, 200)
+        self.assertFalse(vres.get_json()["ok"])
+        self.assertIn("blank or covered", vres.get_json()["message"])
+
+        # Create dummy JPEG frame with variance (not solid color)
         blank = np.zeros((180, 240, 3), dtype=np.uint8)
         cv2.rectangle(blank, (60, 30), (180, 150), (200, 200, 200), -1)
         _, buf = cv2.imencode(".jpg", blank)
@@ -564,8 +573,7 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         att_doc = self.db.college_assessment_attempts.find_one({"user_id": str(self.student.id), "assessment_id": str(self.test_yr1.id)})
         self.assertIsNotNone(att_doc)
         attempt = CollegeAssessmentAttempt(att_doc)
-        ref_path = proctor_cv._safe_ref_path(str(attempt.id))
-        self.assertTrue(os.path.exists(ref_path))
+        self.assertTrue(proctor_cv.has_reference_photo(str(attempt.id)))
 
         # 2 faces appear at t=0 -> starts timer, no warning yet
         with patch("services.proctor_cv._detect_faces", return_value=[(20, 20, 60, 60), (140, 20, 60, 60)]):
@@ -583,14 +591,14 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
             self.assertTrue(r2["warning_triggered"])
             self.assertEqual(r2["warning_count"], 1)
 
-        # Submit exam -> reference photo is automatically deleted
+        # Submit exam -> reference photo is automatically deleted ($unset from MongoDB)
         sub = self.client.post(
             f"/teacher/exam/{attempt.id}/submit",
             json={"responses": {}},
             headers={"Accept": "application/json"},
         )
         self.assertEqual(sub.status_code, 200)
-        self.assertFalse(os.path.exists(ref_path))
+        self.assertFalse(proctor_cv.has_reference_photo(str(attempt.id)))
 
 
 if __name__ == "__main__":

@@ -898,28 +898,48 @@
             const statusEl = document.getElementById("proctorCamStatus");
             if (!video || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
             try {
-                proctorStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 240, height: 180 }, audio: false });
+                const constraintsList = [
+                    { video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false },
+                    { video: { facingMode: "user" }, audio: false },
+                    { video: true, audio: false }
+                ];
+                for (const c of constraintsList) {
+                    try {
+                        proctorStream = await navigator.mediaDevices.getUserMedia(c);
+                        break;
+                    } catch (e) {}
+                }
+                if (!proctorStream) throw new Error("No camera stream");
                 video.srcObject = proctorStream;
+                video.setAttribute("playsinline", "true");
+                video.muted = true;
+                try { await video.play(); } catch (e) {}
                 const canvas = document.createElement("canvas");
                 canvas.width = 240;
                 canvas.height = 180;
                 const ctx = canvas.getContext("2d");
 
                 setInterval(async () => {
-                    if (!video.videoWidth) return;
+                    if (video.readyState < 2 || !video.videoWidth) return;
                     const submitOpen = document.getElementById("submitConfirmModal").style.display === "flex";
                     if (submitOpen) return;
-                    ctx.drawImage(video, 0, 0, 240, 180);
+                    const targetH = Math.max(120, Math.round((video.videoHeight / video.videoWidth) * 240));
+                    canvas.width = 240;
+                    canvas.height = targetH;
+                    ctx.drawImage(video, 0, 0, 240, targetH);
                     const frame = canvas.toDataURL("image/jpeg", 0.65);
                     try {
                         const r = await fetch(`/teacher/exam/${ATTEMPT_ID}/proctor-frame`, {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
+                            credentials: "same-origin",
+                            headers: { "Content-Type": "application/json", "Accept": "application/json" },
                             body: JSON.stringify({ frame })
                         });
+                        if (!r.ok) return;
                         const d = await r.json();
                         if (!d || d.closed) return;
                         if (d.cancelled && d.redirect_url) {
+                            if (proctorStream) proctorStream.getTracks().forEach(t => t.stop());
                             alert(d.cancellation_reason || "Exam cancelled due to camera proctoring violations.");
                             window.location.href = d.redirect_url;
                             return;
@@ -930,6 +950,9 @@
                             document.getElementById("modalWarnCount").innerText = warningCount;
                             document.getElementById("violationReason").innerText = d.reason || "Camera proctoring violation detected.";
                             document.getElementById("integrityWarningModal").style.display = "flex";
+                        } else if (d.covered) {
+                            statusEl.style.color = "#F59E0B";
+                            statusEl.innerText = "🟡 Camera Covered";
                         } else if (d.anomaly) {
                             statusEl.style.color = "#F59E0B";
                             statusEl.innerText = d.multiple_faces ? `⚠️ ${d.face_count} Faces (${d.anomaly_seconds}s)` : `⚠️ Face Mismatch (${d.anomaly_seconds}s)`;

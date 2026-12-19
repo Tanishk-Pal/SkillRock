@@ -2101,21 +2101,20 @@ def student_integrity_event(attempt_id):
 @login_required
 def student_validate_proctor_photo():
     """Pre-exam endpoint: verifies webcam capture contains exactly one clear face."""
-    payload = request.get_json(silent=True) or {}
-    photo_b64 = payload.get("photo", "")
-    from services.proctor_cv import _decode_b64_image, _detect_faces
-    import cv2
-
-    img = _decode_b64_image(photo_b64)
-    if img is None:
-        return jsonify({"ok": False, "message": "Could not read camera photo. Please try again."}), 400
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    faces = _detect_faces(gray)
-    if len(faces) == 0:
-        return jsonify({"ok": False, "face_count": 0, "message": "No face detected. Face the camera in good lighting."}), 200
-    if len(faces) > 1:
-        return jsonify({"ok": False, "face_count": len(faces), "message": f"{len(faces)} faces detected. Only you should be visible."}), 200
-    return jsonify({"ok": True, "face_count": 1, "message": "Face verified! You can start the test."}), 200
+    try:
+        payload = request.get_json(silent=True) or {}
+        photo_b64 = payload.get("photo", "")
+        from services.proctor_cv import validate_photo
+        result = validate_photo(photo_b64)
+        status = 200 if result.get("error") != "opencv_unavailable" else 503
+        return jsonify(result), status
+    except Exception as exc:
+        current_app.logger.exception("validate-photo failed: %s", exc)
+        return jsonify({
+            "ok": False,
+            "face_count": 0,
+            "message": "Server could not process the camera photo right now. Please try again.",
+        }), 500
 
 
 @teacher_bp.route("/exam/<attempt_id>/proctor-frame", methods=["POST"])
@@ -2133,9 +2132,12 @@ def student_proctor_frame(attempt_id):
 
     payload = request.get_json(silent=True) or {}
     frame_b64 = payload.get("frame", "")
-    from services.proctor_cv import analyze_exam_frame, delete_reference_photo
-
-    res = analyze_exam_frame(attempt_id, frame_b64)
+    try:
+        from services.proctor_cv import analyze_exam_frame, delete_reference_photo
+        res = analyze_exam_frame(attempt_id, frame_b64)
+    except Exception as exc:
+        current_app.logger.exception("proctor-frame failed: %s", exc)
+        return jsonify({"ok": False, "error": "cv_error"}), 200
     if not res.get("ok"):
         return jsonify(res), 200
 
@@ -2189,6 +2191,7 @@ def student_proctor_frame(attempt_id):
         "ok": True,
         "face_count": res.get("face_count", 0),
         "multiple_faces": res.get("multiple_faces", False),
+        "covered": res.get("covered", False),
         "face_match": res.get("face_match"),
         "similarity": res.get("similarity", 0.0),
         "anomaly": anomaly,

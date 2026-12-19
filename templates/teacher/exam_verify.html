@@ -148,8 +148,11 @@
                     <img id="verifyCamSnap" alt="Captured Photo" style="display: none; width: 180px; height: 135px; border-radius: 10px; object-fit: cover; border: 2px solid #10B981; transform: scaleX(-1);">
                     <div style="flex: 1; min-width: 200px;">
                         <p id="camHintText" style="font-size: 0.8rem; color: #CBD5E1; margin: 0 0 10px 0; line-height: 1.45;">
-                            Allow camera access and capture a clear photo of your face. OpenCV will monitor your test session and automatically delete your photo once the test ends.
+                            Allow camera access and capture a clear photo of your face. Your photo is stored temporarily only during the exam for OpenCV face checks and automatically deleted when the test ends.
                         </p>
+                        <div style="margin-bottom: 8px; display: none;" id="camDeviceRow">
+                            <select id="camDeviceSelect" onchange="switchVerifyCamera(this.value)" class="form-control" style="font-size: 0.78rem; padding: 6px 10px; border-radius: 8px; max-width: 260px;"></select>
+                        </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button type="button" id="capturePhotoBtn" onclick="captureAndVerifyPhoto()" class="btn btn-sm" style="background: #38BDF8; color: #0F172A; font-weight: 800; border: none; border-radius: 8px; padding: 8px 14px;">
                                 📸 Capture &amp; Verify Face
@@ -186,26 +189,78 @@
     const FULLSCREEN_REQUIRED = {{ 'true' if assessment.integrity_settings.fullscreen_monitoring else 'false' }};
     let verifyStream = null;
 
+    async function startCameraStream(deviceId) {
+        if (verifyStream) {
+            verifyStream.getTracks().forEach(t => t.stop());
+            verifyStream = null;
+        }
+        const video = document.getElementById("verifyCamVideo");
+        const constraintsList = deviceId
+            ? [{ video: { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }, { video: { deviceId: { exact: deviceId } }, audio: false }]
+            : [{ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }, { video: { facingMode: "user" }, audio: false }, { video: true, audio: false }];
+        let lastErr = null;
+        for (const c of constraintsList) {
+            try {
+                verifyStream = await navigator.mediaDevices.getUserMedia(c);
+                break;
+            } catch (err) {
+                lastErr = err;
+            }
+        }
+        if (!verifyStream) throw lastErr || new Error("Camera unavailable");
+        video.srcObject = verifyStream;
+        video.setAttribute("playsinline", "true");
+        video.muted = true;
+        try { await video.play(); } catch (e) {}
+    }
+
+    async function populateCameraDevices() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const cams = devices.filter(d => d.kind === "videoinput");
+            const sel = document.getElementById("camDeviceSelect");
+            const row = document.getElementById("camDeviceRow");
+            if (cams.length > 1 && sel && row) {
+                sel.innerHTML = cams.map((c, idx) => `<option value="${c.deviceId}">${c.label || ("Camera " + (idx + 1))}</option>`).join("");
+                const activeTrack = verifyStream && verifyStream.getVideoTracks()[0];
+                const curId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : "";
+                if (curId) sel.value = curId;
+                row.style.display = "block";
+            }
+        } catch (e) {}
+    }
+
+    async function switchVerifyCamera(deviceId) {
+        const hint = document.getElementById("camHintText");
+        try {
+            await startCameraStream(deviceId);
+            retakeVerifyPhoto();
+            hint.innerText = "Camera switched. Position your face clearly and tap Capture & Verify Face.";
+        } catch (err) {
+            hint.innerText = "Could not switch to the selected camera. Please try another option.";
+        }
+    }
+
     async function initVerifyCamera() {
         if (!CAM_REQUIRED) return;
         const badge = document.getElementById("camStatusBadge");
         const hint = document.getElementById("camHintText");
-        const video = document.getElementById("verifyCamVideo");
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             badge.innerText = "❌ Camera Unsupported";
             badge.style.background = "rgba(239,68,68,0.2)";
             badge.style.color = "#F87171";
-            hint.innerText = "Your browser does not support camera access. Please use Chrome/Edge on a device with a webcam.";
+            hint.innerText = "Your browser does not support camera access. Please open this page in Chrome/Edge/Safari over HTTPS.";
             return;
         }
         try {
-            verifyStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 320, height: 240 }, audio: false });
-            video.srcObject = verifyStream;
+            await startCameraStream("");
+            await populateCameraDevices();
         } catch (err) {
             badge.innerText = "❌ Camera Permission Blocked";
             badge.style.background = "rgba(239,68,68,0.2)";
             badge.style.color = "#F87171";
-            hint.innerText = "Camera permission is required to start this test. Please allow camera access in your browser address bar and reload.";
+            hint.innerText = "Camera permission is required to start this test. Allow camera access in browser settings and reload.";
         }
     }
 
@@ -216,26 +271,53 @@
         const hint = document.getElementById("camHintText");
         const btn = document.getElementById("capturePhotoBtn");
         const beginBtn = document.getElementById("beginExamBtn");
-        if (!verifyStream || !video.videoWidth) {
+        if (!verifyStream) {
             hint.innerText = "Camera is not ready yet. Please allow camera permission first.";
             return;
         }
+        if (video.readyState < 2 || !video.videoWidth) {
+            try { await video.play(); } catch (e) {}
+            await new Promise(resolve => {
+                if (video.videoWidth > 0) return resolve();
+                const timer = setTimeout(resolve, 1500);
+                video.onloadedmetadata = () => { clearTimeout(timer); resolve(); };
+            });
+        }
+        if (!video.videoWidth || !video.videoHeight) {
+            hint.innerText = "Camera stream has no video frame yet. Wait 2 seconds or switch camera and try again.";
+            return;
+        }
+        const targetW = 320;
+        const targetH = Math.max(180, Math.round((video.videoHeight / video.videoWidth) * targetW));
         const canvas = document.createElement("canvas");
-        canvas.width = 320;
-        canvas.height = 240;
-        canvas.getContext("2d").drawImage(video, 0, 0, 320, 240);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+        canvas.width = targetW;
+        canvas.height = targetH;
+        canvas.getContext("2d").drawImage(video, 0, 0, targetW, targetH);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
 
         btn.disabled = true;
         btn.innerText = "Verifying Face...";
         try {
             const resp = await fetch("{{ url_for('teacher.student_validate_proctor_photo') }}", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
                 body: JSON.stringify({ photo: dataUrl })
             });
-            const data = await resp.json();
-            if (data.ok) {
+            let data = null;
+            const ct = resp.headers.get("content-type") || "";
+            if (ct.includes("application/json")) {
+                data = await resp.json();
+            } else {
+                badge.innerText = "⚠️ Server Error (" + resp.status + ")";
+                badge.style.background = "rgba(239,68,68,0.2)";
+                badge.style.color = "#F87171";
+                hint.innerText = resp.status === 401 || resp.status === 302
+                    ? "Your session expired. Please refresh and sign in again."
+                    : "Face verification service returned an unexpected response (HTTP " + resp.status + "). Please retry in a moment.";
+                return;
+            }
+            if (data && data.ok) {
                 document.getElementById("proctorRefPhotoInput").value = dataUrl;
                 snap.src = dataUrl;
                 snap.style.display = "block";
@@ -253,10 +335,13 @@
                 badge.innerText = "⚠️ Try Again";
                 badge.style.background = "rgba(245,158,11,0.2)";
                 badge.style.color = "#F59E0B";
-                hint.innerText = data.message || "Could not verify face. Try again.";
+                hint.innerText = (data && data.message) || "Could not verify face. Try again.";
             }
         } catch (e) {
-            hint.innerText = "Network error while verifying face. Please try again.";
+            badge.innerText = "⚠️ Connection Issue";
+            badge.style.background = "rgba(239,68,68,0.2)";
+            badge.style.color = "#F87171";
+            hint.innerText = "Could not reach verification server. Check your internet connection and tap Capture again.";
         } finally {
             btn.disabled = false;
             btn.innerText = "📸 Capture & Verify Face";

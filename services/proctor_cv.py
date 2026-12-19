@@ -1,31 +1,34 @@
-"""OpenCV-based exam proctoring: reference face capture, live face verification, and auto-cleanup."""
+"""OpenCV-based exam proctoring: reference face capture, live face verification, and auto-cleanup.
+
+Stores a tiny compressed reference JPEG (~3-6 KB) temporarily inside MongoDB on the active
+`college_assessment_attempts` document (`proctor_ref_b64`) so it works reliably across
+multiple Render workers / restarts (where local disk is ephemeral), and `$unset`s it
+immediately when the exam ends to recover 100% of storage space.
+"""
 import base64
 import os
-import re
 
 import cv2
 import numpy as np
+from bson import ObjectId
 
-_REF_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "instance", "proctor_refs")
-)
 _FACE_CASCADE = None
 
 
 def _get_face_cascade():
     global _FACE_CASCADE
-    if _FACE_CASCADE is None:
-        cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-        _FACE_CASCADE = cv2.CascadeClassifier(cascade_path)
-    return _FACE_CASCADE
-
-
-def _safe_ref_path(attempt_id):
-    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(attempt_id or ""))
-    if not safe_id:
+    if _FACE_CASCADE is not None:
+        return _FACE_CASCADE
+    if not hasattr(cv2, "CascadeClassifier") or not hasattr(cv2, "data"):
         return None
-    os.makedirs(_REF_DIR, exist_ok=True)
-    return os.path.join(_REF_DIR, f"{safe_id}.jpg")
+    cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
+    if not os.path.exists(cascade_path):
+        return None
+    cascade = cv2.CascadeClassifier(cascade_path)
+    if cascade.empty():
+        return None
+    _FACE_CASCADE = cascade
+    return _FACE_CASCADE
 
 
 def _decode_b64_image(b64_data):
@@ -42,15 +45,34 @@ def _decode_b64_image(b64_data):
         return None
 
 
+def _encode_compact_jpeg_b64(img, max_w=200, quality=65):
+    """Downscales and JPEG-compresses an image to ~3-6 KB base64 string."""
+    h, w = img.shape[:2]
+    if w > max_w and w > 0:
+        scale = float(max_w) / w
+        img = cv2.resize(img, (max_w, max(1, int(h * scale))))
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+    if not ok:
+        return ""
+    return base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+def _is_covered_or_blank(gray):
+    """Detects a uniform solid-color frame (e.g., closed privacy shutter / virtual cam)."""
+    if gray is None or gray.size == 0:
+        return True
+    return float(np.std(gray)) < 8.0
+
+
 def _detect_faces(gray):
     cascade = _get_face_cascade()
-    if cascade.empty():
+    if cascade is None:
         return []
     faces = cascade.detectMultiScale(
         gray,
-        scaleFactor=1.15,
-        minNeighbors=5,
-        minSize=(30, 30),
+        scaleFactor=1.12,
+        minNeighbors=4,
+        minSize=(28, 28),
     )
     if faces is None or len(faces) == 0:
         return []
@@ -92,10 +114,65 @@ def _compare_faces(gray_a, box_a, gray_b, box_b):
     return round(0.6 * hist_score + 0.4 * tmpl_score, 4)
 
 
+def _attempt_query(attempt_id):
+    try:
+        return {"_id": ObjectId(str(attempt_id))}
+    except Exception:
+        return {"_id": str(attempt_id)}
+
+
+def _get_db():
+    from models.mongo import get_db
+    return get_db()
+
+
+def has_reference_photo(attempt_id):
+    """Checks whether a temporary reference photo is stored for this attempt."""
+    try:
+        doc = _get_db().college_assessment_attempts.find_one(
+            _attempt_query(attempt_id), {"proctor_ref_b64": 1}
+        )
+        return bool(doc and doc.get("proctor_ref_b64"))
+    except Exception:
+        return False
+
+
+def validate_photo(b64_data):
+    """
+    Validates a pre-exam webcam capture (without storing it).
+    Returns dict: {ok, face_count, message}.
+    """
+    if _get_face_cascade() is None:
+        return {
+            "ok": False,
+            "face_count": 0,
+            "error": "opencv_unavailable",
+            "message": "Face detector is temporarily unavailable on server. Please contact admin.",
+        }
+    img = _decode_b64_image(b64_data)
+    if img is None:
+        return {"ok": False, "face_count": 0, "message": "Could not read camera photo. Please try again."}
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if _is_covered_or_blank(gray):
+        return {
+            "ok": False,
+            "face_count": 0,
+            "message": "Camera feed looks blank or covered (solid color). Please open your camera shutter or switch camera.",
+        }
+
+    faces = _detect_faces(gray)
+    if len(faces) == 0:
+        return {"ok": False, "face_count": 0, "message": "No face detected. Face the camera clearly in good lighting."}
+    if len(faces) > 1:
+        return {"ok": False, "face_count": len(faces), "message": f"{len(faces)} faces detected. Only you should be visible."}
+    return {"ok": True, "face_count": 1, "message": "Face verified! You can start the test."}
+
+
 def save_reference_photo(attempt_id, b64_data):
     """
-    Validates that exactly one face is visible in the student's capture
-    and saves the reference photo to instance/proctor_refs/<attempt_id>.jpg.
+    Validates that exactly one face is visible and stores a tiny compressed JPEG
+    temporarily in MongoDB (`college_assessment_attempts.proctor_ref_b64`).
     Returns (ok: bool, message: str, face_count: int).
     """
     img = _decode_b64_image(b64_data)
@@ -103,47 +180,70 @@ def save_reference_photo(attempt_id, b64_data):
         return False, "Could not decode camera photo. Please try again.", 0
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if _is_covered_or_blank(gray):
+        return False, "Camera feed looks blank or covered. Please open your camera shutter or switch camera.", 0
+
     faces = _detect_faces(gray)
     if len(faces) == 0:
         return False, "No face detected. Please face the camera clearly in good lighting.", 0
     if len(faces) > 1:
         return False, f"{len(faces)} faces detected. Only the candidate should be in frame.", len(faces)
 
-    path = _safe_ref_path(attempt_id)
-    if not path:
-        return False, "Invalid attempt reference.", 0
+    compact_b64 = _encode_compact_jpeg_b64(img, max_w=200, quality=65)
+    if not compact_b64:
+        return False, "Could not compress reference photo.", 0
 
-    # Downscale to max 320px wide to keep disk usage tiny (~8-15 KB per student)
-    h, w = img.shape[:2]
-    if w > 320:
-        scale = 320.0 / w
-        img = cv2.resize(img, (320, int(h * scale)))
-    cv2.imwrite(path, img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+    try:
+        _get_db().college_assessment_attempts.update_one(
+            _attempt_query(attempt_id),
+            {"$set": {"proctor_ref_b64": compact_b64}},
+        )
+    except Exception:
+        return False, "Could not store temporary reference photo.", 0
     return True, "Reference photo captured and verified.", 1
 
 
 def delete_reference_photo(attempt_id):
-    """Deletes the temporary reference photo after the test ends to recover storage."""
-    path = _safe_ref_path(attempt_id)
-    if path and os.path.exists(path):
-        try:
-            os.remove(path)
-            return True
-        except OSError:
-            return False
-    return False
+    """Deletes (unsets) the temporary reference photo from MongoDB after the test ends."""
+    try:
+        res = _get_db().college_assessment_attempts.update_one(
+            _attempt_query(attempt_id),
+            {"$unset": {"proctor_ref_b64": ""}},
+        )
+        return res.modified_count > 0
+    except Exception:
+        return False
 
 
 def analyze_exam_frame(attempt_id, b64_data):
     """
-    Analyzes a live webcam frame against the stored reference photo.
+    Analyzes a live webcam frame against the stored MongoDB reference photo.
     Returns dict with face_count, multiple_faces, no_face, face_match, similarity.
     """
     img = _decode_b64_image(b64_data)
     if img is None:
-        return {"ok": False, "error": "invalid_frame", "face_count": 0, "multiple_faces": False, "no_face": True, "face_match": None, "similarity": 0.0}
+        return {
+            "ok": False,
+            "error": "invalid_frame",
+            "face_count": 0,
+            "multiple_faces": False,
+            "no_face": True,
+            "face_match": None,
+            "similarity": 0.0,
+        }
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if _is_covered_or_blank(gray):
+        return {
+            "ok": True,
+            "face_count": 0,
+            "multiple_faces": False,
+            "no_face": True,
+            "covered": True,
+            "face_match": None,
+            "similarity": 0.0,
+        }
+
     faces = _detect_faces(gray)
     face_count = len(faces)
 
@@ -153,12 +253,19 @@ def analyze_exam_frame(attempt_id, b64_data):
     if face_count >= 2:
         return {"ok": True, "face_count": face_count, "multiple_faces": True, "no_face": False, "face_match": False, "similarity": 0.0}
 
-    # Exactly 1 face: compare with stored reference photo if available
-    ref_path = _safe_ref_path(attempt_id)
-    if not ref_path or not os.path.exists(ref_path):
+    # Exactly 1 face: load stored reference photo from MongoDB and compare
+    try:
+        doc = _get_db().college_assessment_attempts.find_one(
+            _attempt_query(attempt_id), {"proctor_ref_b64": 1}
+        )
+        ref_b64 = doc.get("proctor_ref_b64") if doc else ""
+    except Exception:
+        ref_b64 = ""
+
+    if not ref_b64:
         return {"ok": True, "face_count": 1, "multiple_faces": False, "no_face": False, "face_match": True, "similarity": 1.0}
 
-    ref_img = cv2.imread(ref_path)
+    ref_img = _decode_b64_image(ref_b64)
     if ref_img is None:
         return {"ok": True, "face_count": 1, "multiple_faces": False, "no_face": False, "face_match": True, "similarity": 1.0}
 
