@@ -184,7 +184,8 @@ def _material_bytes(doc):
 
 
 def _cleanup_expired_reservations(db=None, now=None):
-    db = db or get_db()
+    if db is None:
+        db = get_db()
     ref = now or datetime.now(timezone.utc)
     res = db.storage_reservations.update_many(
         {"status": "reserved", "expires_at": {"$lte": ref}},
