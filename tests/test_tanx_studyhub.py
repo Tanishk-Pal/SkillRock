@@ -391,6 +391,24 @@ class TanxStudyHubTestCase(unittest.TestCase):
         self.assertEqual(adm.status_code, 200)
         self.assertIn(b"Expiring Materials", adm.data)
 
+    def test_supabase_auto_creates_private_bucket_on_400_no_such_bucket(self):
+        from unittest.mock import MagicMock
+        from services.supabase_storage import upload_file
+
+        resp_400 = MagicMock(status_code=400, text='{"statusCode":"404","error":"Bucket not found","message":"Bucket not found"}')
+        resp_400.json.return_value = {"statusCode": "404", "error": "Bucket not found", "message": "Bucket not found"}
+        resp_200 = MagicMock(status_code=200, text='{"Key":"ok"}')
+
+        with app.app_context():
+            app.config["SUPABASE_URL"] = "https://example.supabase.co"
+            app.config["SUPABASE_SERVICE_ROLE_KEY"] = "sb_secret_test"
+            with patch("services.supabase_storage.requests.post", side_effect=[resp_400, resp_200]), \
+                 patch("services.supabase_storage.ensure_private_bucket", return_value=(True, "Created")) as m_bucket:
+                ok, err = upload_file("sem-1/CS101/202612/test.pdf", PDF_BYTES, "application/pdf")
+                self.assertTrue(ok)
+                self.assertEqual(err, "")
+                m_bucket.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

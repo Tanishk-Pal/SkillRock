@@ -157,11 +157,19 @@ def build_storage_path(semester, subject_code, original_name):
     return f"sem-{int(semester or 0)}/{safe_subj}/{now.strftime('%Y%m')}/{unique}_{clean_stem}.{ext}"
 
 
+def _extract_supabase_error(resp):
+    try:
+        j = resp.json() or {}
+        return str(j.get("message") or j.get("error") or resp.text[:160] or "")
+    except Exception:
+        return str(resp.text[:160] or "")
+
+
 def ensure_private_bucket():
-    """Creates the private Supabase Storage bucket if missing (requires service_role key)."""
+    """Creates the private Supabase Storage bucket if missing (requires service_role/secret key)."""
     cfg = get_supabase_config()
     if not cfg["has_service_role"]:
-        return False, "SUPABASE_SERVICE_ROLE_KEY is required to auto-create the private bucket."
+        return False, "SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY is required to auto-create the private bucket."
     endpoint = f"{cfg['url']}/storage/v1/bucket"
     try:
         resp = requests.get(f"{endpoint}/{cfg['bucket']}", headers=_auth_headers(cfg["key"]), timeout=12)
@@ -173,19 +181,19 @@ def ensure_private_bucket():
             json={"id": cfg["bucket"], "name": cfg["bucket"], "public": False},
             timeout=15,
         )
-        if create_resp.status_code in (200, 201):
+        if create_resp.status_code in (200, 201, 409):
             return True, "Private bucket created."
-        return False, f"Bucket setup returned HTTP {create_resp.status_code}: {create_resp.text[:200]}"
+        return False, f"Bucket setup returned HTTP {create_resp.status_code}: {_extract_supabase_error(create_resp)}"
     except Exception as exc:
         logger.warning("ensure_private_bucket error: %s", exc)
         return False, "Could not reach Supabase Storage API."
 
 
 def upload_file(storage_path, file_bytes, content_type):
-    """Uploads bytes to the private Supabase Storage bucket. Returns (ok, error_msg)."""
+    """Uploads bytes to the private Supabase Storage bucket. Auto-creates private bucket if missing."""
     cfg = get_supabase_config()
     if not cfg["is_configured"]:
-        return False, "Supabase Storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env."
+        return False, "Supabase Storage is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in .env."
     endpoint = f"{cfg['url']}/storage/v1/object/{cfg['bucket']}/{storage_path.lstrip('/')}"
     headers = _auth_headers(cfg["key"], content_type or "application/octet-stream")
     headers["x-upsert"] = "false"
@@ -193,12 +201,22 @@ def upload_file(storage_path, file_bytes, content_type):
         resp = requests.post(endpoint, headers=headers, data=file_bytes, timeout=45)
         if resp.status_code in (200, 201):
             return True, ""
-        # Help diagnose missing service role key / RLS errors cleanly without leaking secrets
-        msg = f"Storage upload failed (HTTP {resp.status_code})."
+
+        detail = _extract_supabase_error(resp)
+        if resp.status_code in (400, 404) and ("bucket not found" in detail.lower() or "nosuchbucket" in detail.lower()):
+            b_ok, b_msg = ensure_private_bucket()
+            if b_ok:
+                retry = requests.post(endpoint, headers=headers, data=file_bytes, timeout=45)
+                if retry.status_code in (200, 201):
+                    return True, ""
+                detail = _extract_supabase_error(retry)
+                resp = retry
+            else:
+                return False, f"Private bucket '{cfg['bucket']}' not found and auto-create failed: {b_msg}"
+
+        msg = f"Storage upload failed (HTTP {resp.status_code}): {detail}" if detail else f"Storage upload failed (HTTP {resp.status_code})."
         if resp.status_code in (401, 403) and not cfg["has_service_role"]:
-            msg += " Configure SUPABASE_SERVICE_ROLE_KEY on the backend for private bucket uploads."
-        elif resp.status_code == 404:
-            msg += f" Verify private bucket '{cfg['bucket']}' exists in Supabase Storage."
+            msg += " Configure SUPABASE_SECRET_KEY on the backend for private bucket uploads."
         return False, msg
     except Exception as exc:
         logger.warning("Supabase upload_file error: %s", exc)
