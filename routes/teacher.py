@@ -126,9 +126,16 @@ _BRANCH_CANONICAL = {
     "civil engineering": "ce",
     "ai & ml": "aiml",
     "ai&ml": "aiml",
+    "ai and ml": "aiml",
+    "ai ml": "aiml",
     "aiml": "aiml",
     "artificial intelligence & machine learning": "aiml",
     "artificial intelligence and machine learning": "aiml",
+    "cse aiml": "aiml",
+    "cse ai and ml": "aiml",
+    "cse ai ml": "aiml",
+    "cs aiml": "aiml",
+    "aiml engineering": "aiml",
     "ds": "ds",
     "data science": "ds",
 }
@@ -179,7 +186,7 @@ def student_matches_assessment(user, assessment):
     if u_sem and a_sem and int(a_sem) > 0 and int(a_sem) != int(u_sem):
         return False, f"This test is for Semester {a_sem} students. You are registered in Semester {u_sem}."
 
-    # Branch matching (skip if assessment department is All / General; normalize CSE <-> Computer Science & Engineering)
+    # Branch matching (skip if assessment department is All / General; normalize CSE / AIML aliases)
     u_branch = str(getattr(user, "branch", "") or "").strip().lower()
     a_dept = str(getattr(assessment, "department", "") or "").strip().lower()
     if u_branch and a_dept and a_dept not in ("all", "general", "all branches", "b.tech"):

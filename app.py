@@ -312,6 +312,19 @@ def create_app(config_class=Config):
         }
 
     # Context processor for global navbar badges, admin status, and platform settings
+    _asset_version_cache = {}
+
+    def _static_v(filename):
+        v = _asset_version_cache.get(filename)
+        if v is None:
+            try:
+                fp = os.path.join(app.static_folder, filename)
+                v = str(int(os.path.getmtime(fp)))
+            except Exception:
+                v = "1"
+            _asset_version_cache[filename] = v
+        return v
+
     _nav_badge_cache = {}
     _nav_badge_ttl = 20  # seconds
 
@@ -322,6 +335,7 @@ def create_app(config_class=Config):
         if (request.path or "").startswith("/static/"):
             return {
                 "is_pjax_request": False,
+                "static_v": _static_v,
                 "pending_requests_count": 0,
                 "unread_messages_count": 0,
                 "unread_notifications_count": 0,
@@ -384,6 +398,7 @@ def create_app(config_class=Config):
             settings = PlatformSettings.get_settings()
             g._cached_global_data = {
                 "is_pjax_request": is_pjax,
+                "static_v": _static_v,
                 "pending_requests_count": pending_requests_count,
                 "unread_messages_count": unread_messages_count,
                 "unread_notifications_count": unread_notifications_count,

@@ -65,7 +65,9 @@ class TanxStudyHubTestCase(unittest.TestCase):
             "college": "Bansal College Of Engineering",
             "branch": "CSE",
             "year": "2nd Year",
+            "academic_year_num": 2,
             "semester": 3,
+            "hod_approval_status": "approved",
             "is_verified": True,
         }).save()
 
@@ -76,7 +78,9 @@ class TanxStudyHubTestCase(unittest.TestCase):
             "college": "Bansal College Of Engineering",
             "branch": "IT",
             "year": "1st Year",
+            "academic_year_num": 1,
             "semester": 1,
+            "hod_approval_status": "approved",
             "is_verified": True,
         }).save()
 
@@ -445,6 +449,106 @@ class TanxStudyHubTestCase(unittest.TestCase):
         comp_png, img_comp, png_orig, png_final = compress_study_file(big_png, "png")
         self.assertTrue(img_comp)
         self.assertLess(png_final, png_orig)
+
+    def test_studyhub_requires_hod_approval_and_college_class_encapsulation(self):
+        # Create a subject for AIML Year 2
+        subj_aiml = AcademicSubject({
+            "name": "Machine Learning",
+            "code": "AL301",
+            "year": "2",
+            "semester": 3,
+            "department": "AIML",
+            "is_active": True,
+        }).save()
+
+        self._login(self.teacher1)
+        with patch("routes.studyhub.upload_file", return_value=(True, "")):
+            r_cw = self.client.post("/studyhub/teacher/upload", data={
+                "title": "Bansal College Wide Note",
+                "subject_id": self.subj_dsa.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "visibility": "college_wide",
+                "publish_action": "publish",
+                "file": (io.BytesIO(PDF_BYTES), "cw.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_cw.status_code, 201)
+            cw_id = r_cw.get_json()["material"]["id"]
+
+            r_batch = self.client.post("/studyhub/teacher/upload", data={
+                "title": "AIML Year 2 Batch Note",
+                "subject_id": subj_aiml.id,
+                "semester": "3",
+                "material_type": "Notes",
+                "visibility": "batch_specific",
+                "publish_action": "publish",
+                "file": (io.BytesIO(PDF_BYTES), "aiml.pdf", "application/pdf"),
+            }, headers={"Accept": "application/json"})
+            self.assertEqual(r_batch.status_code, 201)
+            batch_id = r_batch.get_json()["material"]["id"]
+
+        # 1. Pending student in SAME college CANNOT see or download any notes
+        stu_pending = User({
+            "name": "Pending Student",
+            "email": "pending@studyhub.test",
+            "role": "student",
+            "college": "Bansal College Of Engineering",
+            "branch": "AI & ML",
+            "year": "2nd Year",
+            "academic_year_num": 2,
+            "semester": 3,
+            "hod_approval_status": "pending",
+            "is_verified": True,
+        }).save()
+        self._login(stu_pending)
+        lib_pending = self.client.get("/studyhub")
+        self.assertEqual(lib_pending.status_code, 200)
+        self.assertIn(b"Waiting for College HOD / Teacher Approval", lib_pending.data)
+        self.assertEqual(len(self.client.get("/studyhub/api/materials").get_json()["materials"]), 0)
+        self.assertEqual(self.client.get(f"/studyhub/download/{cw_id}?json=1").status_code, 403)
+        self.assertEqual(self.client.get(f"/studyhub/download/{batch_id}?json=1").status_code, 403)
+
+        # 2. Approved student from DIFFERENT college CANNOT see or download Bansal notes
+        stu_other_col = User({
+            "name": "LNCT Student",
+            "email": "lnct@studyhub.test",
+            "role": "student",
+            "college": "LNCT Bhopal",
+            "branch": "AI & ML",
+            "year": "2nd Year",
+            "academic_year_num": 2,
+            "semester": 3,
+            "hod_approval_status": "approved",
+            "is_verified": True,
+        }).save()
+        self._login(stu_other_col)
+        self.assertEqual(len(self.client.get("/studyhub/api/materials").get_json()["materials"]), 0)
+        self.assertEqual(self.client.get(f"/studyhub/download/{cw_id}?json=1").status_code, 403)
+
+        # 3. Approved student in SAME college with "AI & ML" Year 2 CAN access both college_wide & batch_specific AIML notes
+        stu_aiml_ok = User({
+            "name": "Approved AIML",
+            "email": "aiml.ok@studyhub.test",
+            "role": "student",
+            "college": "Bansal College Of Engineering",
+            "branch": "AI & ML",
+            "year": "2nd Year",
+            "academic_year_num": 2,
+            "semester": 3,
+            "hod_approval_status": "approved",
+            "is_verified": True,
+        }).save()
+        self._login(stu_aiml_ok)
+        mats_ok = self.client.get("/studyhub/api/materials").get_json()["materials"]
+        self.assertEqual({m["id"] for m in mats_ok}, {cw_id, batch_id})
+        with patch("routes.studyhub.create_signed_url", return_value=(True, "https://signed.example/aiml.pdf")):
+            self.assertEqual(self.client.get(f"/studyhub/download/{batch_id}?json=1").status_code, 200)
+
+        # 4. Approved CSE student in SAME college sees college_wide note, NOT AIML batch_specific note
+        self._login(self.student_cse)
+        mats_cse = self.client.get("/studyhub/api/materials").get_json()["materials"]
+        self.assertEqual([m["id"] for m in mats_cse], [cw_id])
+        self.assertEqual(self.client.get(f"/studyhub/download/{batch_id}?json=1").status_code, 403)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 Metadata lives in MongoDB (`study_materials`, reusing `academic_subjects`).
 Files live in a PRIVATE Supabase Storage bucket (`skillrock-study-materials`).
 """
+import os
 import re
 import time
 from collections import defaultdict, deque
@@ -117,7 +118,21 @@ def _parse_due_date(raw):
         return None
 
 
+_subjects_cache = {}
+
+
+def _invalidate_subjects_cache():
+    _subjects_cache.clear()
+
+
 def _get_subjects(active_only=True):
+    is_testing = os.getenv("TESTING", "").strip().lower() in ("1", "true", "yes")
+    key = "active" if active_only else "all"
+    now = time.time()
+    if not is_testing:
+        cached = _subjects_cache.get(key)
+        if cached and (now - cached[0] < 30.0):
+            return cached[1]
     db = get_db()
     query = {"is_active": {"$ne": False}} if active_only else {}
     docs = list(db.academic_subjects.find(query))
@@ -128,10 +143,17 @@ def _get_subjects(active_only=True):
         except Exception:
             continue
     items.sort(key=lambda s: (int(s.semester or 1), str(s.name or "").lower()))
+    if not is_testing:
+        _subjects_cache[key] = (now, items)
     return items
 
 
-def _get_accessible_materials_for_student(user, semester="", subject_id="", unit="", category="", q=""):
+def _get_accessible_materials_for_student(user, semester="", subject_id="", unit="", category="", q="", limit=300):
+    if not user:
+        return []
+    is_priv = getattr(user, "is_admin", False) or getattr(user, "is_teacher", False) or getattr(user, "is_hod", False)
+    if not is_priv and getattr(user, "hod_approval_status", "not_submitted") != "approved":
+        return []
     db = get_db()
     query = {"is_published": True}
     if semester and str(semester).isdigit():
@@ -141,7 +163,7 @@ def _get_accessible_materials_for_student(user, semester="", subject_id="", unit
     if category and category != "All":
         query["material_type"] = category
 
-    docs = list(db.study_materials.find(query).sort("created_at", -1).limit(300))
+    docs = list(db.study_materials.find(query).sort("created_at", -1).limit(limit))
     items = []
     q_low = (q or "").strip().lower()
     u_low = (unit or "").strip().lower()
@@ -178,6 +200,9 @@ def library():
     else:
         filtered_subjects = subjects
 
+    is_fac = _is_faculty(current_user)
+    hod_gate_status = None if is_fac else (getattr(current_user, "hod_approval_status", "not_submitted") or "not_submitted")
+
     materials = _get_accessible_materials_for_student(
         current_user,
         semester=semester,
@@ -186,7 +211,10 @@ def library():
         category=category,
         q=search_q,
     )
-    recently_uploaded = _get_accessible_materials_for_student(current_user)[:6]
+    if not semester and not subject_id and not unit and category == "All" and not search_q:
+        recently_uploaded = materials[:6]
+    else:
+        recently_uploaded = _get_accessible_materials_for_student(current_user, limit=24)[:6]
 
     # Collect distinct units for the current selection
     units = sorted({m.unit for m in materials if m.unit}, key=lambda x: x.lower())
@@ -212,7 +240,8 @@ def library():
         selected_unit=unit,
         selected_category=category,
         search_q=search_q,
-        is_faculty=_is_faculty(current_user),
+        is_faculty=is_fac,
+        hod_gate_status=hod_gate_status,
     )
 
 
@@ -822,6 +851,7 @@ def admin_create_subject():
         "department": department,
         "is_active": True,
     }).save()
+    _invalidate_subjects_cache()
     flash(f"Added subject '{name} ({code})' for Semester {semester}.", "success")
     return redirect(url_for("studyhub.admin_dashboard"))
 
@@ -836,6 +866,7 @@ def admin_toggle_subject(subject_id):
         abort(404)
     subj.is_active = not subj.is_active
     subj.save()
+    _invalidate_subjects_cache()
     flash(f"Subject '{subj.name}' is now {'Active' if subj.is_active else 'Inactive'}.", "info")
     return redirect(url_for("studyhub.admin_dashboard"))
 

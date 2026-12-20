@@ -20,10 +20,10 @@
   .sh-hero-sub { font-size: 0.9rem; color: var(--text-secondary, #475569); margin: 0; }
   .sh-chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
   .sh-chip {
-    padding: 7px 14px; border-radius: 9999px; font-size: 0.82rem; font-weight: 700;
+    padding: 8px 14px; border-radius: 9999px; font-size: 0.82rem; font-weight: 700;
     text-decoration: none; border: 1.5px solid var(--border-color, #CBD5E1);
     background: var(--bg-card, #FFFFFF); color: var(--text-secondary, #475569);
-    transition: all 0.15s ease;
+    transition: all 0.15s ease; min-height: 36px; display: inline-flex; align-items: center;
   }
   .sh-chip.active { background: #6366F1; border-color: #6366F1; color: #FFFFFF !important; }
   .sh-filter-card {
@@ -34,7 +34,7 @@
   }
   @media (max-width: 820px) { .sh-filter-card { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 520px) { .sh-filter-card { grid-template-columns: 1fr; } }
-  .sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+  .sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
   .sh-card {
     background: var(--bg-card, #FFFFFF);
     border: 1.5px solid var(--border-color, #CBD5E1);
@@ -59,6 +59,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     background: #6366F1; color: #FFFFFF !important; text-decoration: none;
     font-weight: 700; font-size: 0.84rem; padding: 9px 14px; border-radius: 9px;
+    min-height: 40px;
   }
   .sh-dl-btn:hover { background: #4F46E5; }
   .sh-sec-title { font-size: 1.1rem; font-weight: 800; color: var(--text-primary, #0F172A); margin: 24px 0 12px; display: flex; align-items: center; gap: 8px; }
@@ -80,6 +81,35 @@
     </a>
     {% endif %}
   </div>
+
+  {% if hod_gate_status and hod_gate_status != 'approved' %}
+  <div style="background: rgba(245, 158, 11, 0.12); border: 1.5px solid rgba(245, 158, 11, 0.45); border-radius: 14px; padding: 18px 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+    <div style="flex: 1; min-width: 220px;">
+      <div style="font-weight: 800; font-size: 1rem; color: var(--text-primary); margin-bottom: 4px;">
+        {% if hod_gate_status == 'pending' %}
+          ⏳ Waiting for College HOD / Teacher Approval
+        {% elif hod_gate_status == 'rejected' %}
+          ⚠️ Academic Verification Declined by HOD
+        {% else %}
+          🔒 Complete Your College Profile to Unlock StudyHub Notes
+        {% endif %}
+      </div>
+      <div style="font-size: 0.84rem; color: var(--text-secondary);">
+        {% if hod_gate_status == 'pending' %}
+          Your academic details are pending approval from your college HOD. Notes from your college and teachers will appear automatically once accepted.
+        {% elif hod_gate_status == 'rejected' %}
+          Please update your College, Year, Semester, and Branch in My Profile and resubmit for HOD approval to view StudyHub notes.
+        {% else %}
+          Tanx StudyHub notes are encapsulated per college and class. Submit your College, Year, Semester, and Branch in My Profile for HOD acceptance.
+        {% endif %}
+      </div>
+    </div>
+    <a href="{{ url_for('profile.profile') }}" class="sh-dl-btn" style="background: #F59E0B; color: #0F172A !important;">
+      <i data-lucide="user-check" style="width:16px;height:16px;"></i>
+      <span>Go to My Profile</span>
+    </a>
+  </div>
+  {% endif %}
 
   <!-- Category Chips -->
   <div class="sh-chip-row">
@@ -167,7 +197,7 @@
           {% if m.days_until_expiry is not none and m.days_until_expiry <= 14 %}⏳ Expires soon: {{ m.expires_at_label }} ({{ m.days_until_expiry }}d left){% else %}Available until {{ m.expires_at_label }}{% endif %}
         </div>
         {% endif %}
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <a href="{{ url_for('studyhub.download_material', material_id=m.id, mode='view') }}" target="_blank" rel="noopener noreferrer" class="sh-dl-btn" style="flex:1; background:#10B981;">
             <i data-lucide="external-link" style="width:15px;height:15px;"></i>
             <span>Open</span>
@@ -226,7 +256,7 @@
                 {% if m.days_until_expiry is not none and m.days_until_expiry <= 14 %}⏳ Expires soon: {{ m.expires_at_label }} ({{ m.days_until_expiry }}d left){% else %}Available until {{ m.expires_at_label }}{% endif %}
               </div>
               {% endif %}
-              <div style="display:flex; gap:8px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <a href="{{ url_for('studyhub.download_material', material_id=m.id, mode='view') }}" target="_blank" rel="noopener noreferrer" class="sh-dl-btn" style="flex:1; background:#10B981;">
                   <i data-lucide="external-link" style="width:15px;height:15px;"></i>
                   <span>Open</span>

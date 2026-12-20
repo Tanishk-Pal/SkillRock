@@ -254,8 +254,56 @@ class StudyMaterial:
         return cls(doc) if doc else None
 
 
+def _norm_college_str(val):
+    return " ".join(str(val or "").strip().lower().split())
+
+
+def _canon_branch_studyhub(val):
+    s = " ".join(str(val or "").replace("&", " and ").strip().lower().split())
+    s = s.replace("(", " ").replace(")", " ").replace("-", " ")
+    s = " ".join(s.split())
+    aliases = {
+        "cse": "cse",
+        "cs": "cse",
+        "computer science": "cse",
+        "computer science and engineering": "cse",
+        "it": "it",
+        "information technology": "it",
+        "ece": "ece",
+        "electronics and communication": "ece",
+        "electronics and communication engineering": "ece",
+        "ee": "ee",
+        "eee": "ee",
+        "electrical": "ee",
+        "electrical engineering": "ee",
+        "electrical and electronics": "ee",
+        "me": "me",
+        "mechanical": "me",
+        "mechanical engineering": "me",
+        "ce": "ce",
+        "civil": "ce",
+        "civil engineering": "ce",
+        "ai": "aiml",
+        "aiml": "aiml",
+        "ai and ml": "aiml",
+        "ai ml": "aiml",
+        "artificial intelligence": "aiml",
+        "artificial intelligence and machine learning": "aiml",
+        "artificial intelligence and ml": "aiml",
+        "ai and machine learning": "aiml",
+        "cse aiml": "aiml",
+        "cse ai and ml": "aiml",
+        "cse ai ml": "aiml",
+        "cs aiml": "aiml",
+        "aiml engineering": "aiml",
+        "ds": "ds",
+        "data science": "ds",
+    }
+    return aliases.get(s, s)
+
+
 def can_student_access_material(user, material):
-    """Authoritative visibility & publication check for Student access."""
+    """Authoritative HOD-approval, college, and class encapsulation check for StudyHub access."""
     if not user or not material:
         return False
     if getattr(user, "is_admin", False):
@@ -263,25 +311,49 @@ def can_student_access_material(user, material):
     if getattr(user, "is_teacher", False) or getattr(user, "is_hod", False):
         if str(material.uploaded_by) == str(user.id):
             return True
+        if not material.is_published or material.is_expired:
+            return False
+        u_col = _norm_college_str(
+            getattr(user, "hod_college", "") or getattr(user, "college", "")
+        )
+        m_col = _norm_college_str(material.college)
+        if m_col and m_col not in ("all", "all colleges"):
+            return bool(u_col and u_col == m_col)
+        return True
+
     if not material.is_published or material.is_expired:
         return False
 
-    user_college = (getattr(user, "college", "") or "").strip().lower()
-    mat_college = (material.college or "").strip().lower()
-    if mat_college and mat_college != "all" and user_college and mat_college != user_college:
+    # Student must be accepted by their College HOD / Teacher before viewing StudyHub notes
+    if getattr(user, "hod_approval_status", "not_submitted") != "approved":
         return False
 
+    # College encapsulation: if material belongs to a college, student's college must match
+    user_college = _norm_college_str(getattr(user, "college", ""))
+    mat_college = _norm_college_str(material.college)
+    if mat_college and mat_college not in ("all", "all colleges"):
+        if not user_college or mat_college != user_college:
+            return False
+
+    # Class encapsulation (Branch + Academic Year) for batch-specific resources
     if material.visibility == "batch_specific":
-        user_branch = (getattr(user, "branch", "") or "").strip().lower()
-        mat_dept = (material.department or "").strip().lower()
-        if mat_dept and mat_dept != "all" and user_branch:
-            # Handle common CSE alias equivalence cleanly
-            cse_set = {"cse", "computer science", "computer science & engineering", "computer science and engineering", "cs"}
-            if not (user_branch == mat_dept or (user_branch in cse_set and mat_dept in cse_set)):
+        user_branch = _canon_branch_studyhub(getattr(user, "branch", ""))
+        mat_dept = _canon_branch_studyhub(material.department)
+        if mat_dept and mat_dept not in ("", "all", "all branches", "general"):
+            if not user_branch or user_branch != mat_dept:
                 return False
-        if material.batch_year and material.batch_year != "all":
-            u_yr = str(getattr(user, "year", "") or "")
-            u_digits = "".join(ch for ch in u_yr if ch.isdigit())[:1]
-            if u_digits and u_digits != material.batch_year:
+        if material.batch_year and str(material.batch_year).lower() != "all":
+            u_yr_num = getattr(user, "academic_year_num", None)
+            if u_yr_num in (1, 2, 3, 4):
+                u_digits = str(u_yr_num)
+            else:
+                u_yr = str(getattr(user, "year", "") or "")
+                u_digits = "".join(ch for ch in u_yr if ch.isdigit())[:1]
+                if not u_digits and getattr(user, "semester", None):
+                    try:
+                        u_digits = str((int(user.semester) + 1) // 2)
+                    except (TypeError, ValueError):
+                        u_digits = ""
+            if not u_digits or u_digits != str(material.batch_year):
                 return False
     return True

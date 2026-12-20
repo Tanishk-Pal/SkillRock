@@ -75,7 +75,7 @@ class TestMobileSeoPwa(unittest.TestCase):
             html = res.data.decode("utf-8")
             self.assertIn('"@type": "Course"', html)
             self.assertIn('mobile-course-action-card', html)
-            self.assertIn('course-about-container', html)
+            self.assertIn('course-module-tabs-wrapper', html)
 
 if __name__ == "__main__":
     unittest.main()
