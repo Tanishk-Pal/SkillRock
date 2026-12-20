@@ -167,10 +167,16 @@
           {% if m.days_until_expiry is not none and m.days_until_expiry <= 14 %}⏳ Expires soon: {{ m.expires_at_label }} ({{ m.days_until_expiry }}d left){% else %}Available until {{ m.expires_at_label }}{% endif %}
         </div>
         {% endif %}
-        <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" class="sh-dl-btn" style="width:100%;">
-          <i data-lucide="download" style="width:15px;height:15px;"></i>
-          <span>Download {{ m.file_ext_upper }}</span>
-        </a>
+        <div style="display:flex; gap:8px;">
+          <a href="{{ url_for('studyhub.download_material', material_id=m.id, mode='view') }}" target="_blank" rel="noopener noreferrer" class="sh-dl-btn" style="flex:1; background:#10B981;">
+            <i data-lucide="external-link" style="width:15px;height:15px;"></i>
+            <span>Open</span>
+          </a>
+          <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" onclick="return triggerStudyDownload(event, '{{ url_for('studyhub.download_material', material_id=m.id, json=1) }}');" class="sh-dl-btn" style="flex:1;">
+            <i data-lucide="download" style="width:15px;height:15px;"></i>
+            <span>Download</span>
+          </a>
+        </div>
       </div>
     </div>
     {% endfor %}
@@ -220,10 +226,16 @@
                 {% if m.days_until_expiry is not none and m.days_until_expiry <= 14 %}⏳ Expires soon: {{ m.expires_at_label }} ({{ m.days_until_expiry }}d left){% else %}Available until {{ m.expires_at_label }}{% endif %}
               </div>
               {% endif %}
-              <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" class="sh-dl-btn" style="width:100%;">
-                <i data-lucide="download" style="width:15px;height:15px;"></i>
-                <span>Download</span>
-              </a>
+              <div style="display:flex; gap:8px;">
+                <a href="{{ url_for('studyhub.download_material', material_id=m.id, mode='view') }}" target="_blank" rel="noopener noreferrer" class="sh-dl-btn" style="flex:1; background:#10B981;">
+                  <i data-lucide="external-link" style="width:15px;height:15px;"></i>
+                  <span>Open</span>
+                </a>
+                <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" onclick="return triggerStudyDownload(event, '{{ url_for('studyhub.download_material', material_id=m.id, json=1) }}');" class="sh-dl-btn" style="flex:1;">
+                  <i data-lucide="download" style="width:15px;height:15px;"></i>
+                  <span>Download</span>
+                </a>
+              </div>
             </div>
           </div>
           {% endfor %}
@@ -242,6 +254,27 @@
 </div>
 
 <script>
+  function triggerStudyDownload(ev, jsonUrl) {
+    if (ev) ev.preventDefault();
+    fetch(jsonUrl, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.ok && d.download_url) {
+          let frame = document.getElementById("shHiddenDlFrame");
+          if (!frame) {
+            frame = document.createElement("iframe");
+            frame.id = "shHiddenDlFrame";
+            frame.style.display = "none";
+            document.body.appendChild(frame);
+          }
+          frame.src = d.download_url;
+        } else {
+          alert((d && d.error) || "Could not start download. Please try again.");
+        }
+      })
+      .catch(() => alert("Network error while preparing download."));
+    return false;
+  }
   document.addEventListener("DOMContentLoaded", () => { if (window.lucide) window.lucide.createIcons(); });
 </script>
 {% endblock %}

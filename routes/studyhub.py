@@ -258,10 +258,11 @@ def download_material(material_id):
         flash("Access denied: this study material is unpublished or outside your academic scope.", "danger")
         return redirect(url_for("studyhub.library"))
 
+    view_inline = request.args.get("mode", "").strip().lower() == "view"
     ok, signed_or_err = create_signed_url(
         mat.file.get("storage_path", ""),
         expires_in=120,
-        download_name=mat.file.get("original_name", "document"),
+        download_name=None if view_inline else mat.file.get("original_name", "document"),
     )
     if not ok:
         if _wants_json():

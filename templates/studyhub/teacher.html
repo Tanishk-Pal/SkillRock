@@ -201,7 +201,8 @@
               {% endif %}
             </td>
             <td style="padding:10px; text-align:right; white-space:nowrap;">
-              <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Download</a>
+              <a href="{{ url_for('studyhub.download_material', material_id=m.id, mode='view') }}" target="_blank" rel="noopener noreferrer" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Open</a>
+              <a href="{{ url_for('studyhub.download_material', material_id=m.id) }}" onclick="return triggerTeacherDownload(event, '{{ url_for('studyhub.download_material', material_id=m.id, json=1) }}');" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Download</a>
               <button type="button" data-mat="{{ m.to_public_dict()|tojson|forceescape }}" onclick="openEditModalFromBtn(this)" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">Edit</button>
               <form method="POST" action="{{ url_for('studyhub.teacher_toggle_publish', material_id=m.id) }}" style="display:inline;">
                 <button type="submit" class="sht-btn-secondary" style="padding:5px 10px; font-size:0.76rem;">{{ 'Unpublish' if m.is_published else 'Publish' }}</button>
@@ -372,6 +373,28 @@
     document.getElementById("emDesc").value = m.description || "";
     document.getElementById("emSubject").value = m.subject_id || "";
     document.getElementById("editMatModal").style.display = "flex";
+  }
+
+  function triggerTeacherDownload(ev, jsonUrl) {
+    if (ev) ev.preventDefault();
+    fetch(jsonUrl, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.ok && d.download_url) {
+          let frame = document.getElementById("shtHiddenDlFrame");
+          if (!frame) {
+            frame = document.createElement("iframe");
+            frame.id = "shtHiddenDlFrame";
+            frame.style.display = "none";
+            document.body.appendChild(frame);
+          }
+          frame.src = d.download_url;
+        } else {
+          alert((d && d.error) || "Could not start download.");
+        }
+      })
+      .catch(() => alert("Network error while preparing download."));
+    return false;
   }
 
   document.addEventListener("DOMContentLoaded", () => { if (window.lucide) window.lucide.createIcons(); });
