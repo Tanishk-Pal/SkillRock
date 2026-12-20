@@ -538,7 +538,8 @@ def _canon_branch(val):
     if s in (
         "ai", "ai and ml", "ai ml", "aiml",
         "artificial intelligence", "artificial intelligence and machine learning",
-        "artificial intelligence and ml",
+        "artificial intelligence and ml", "ai and machine learning",
+        "cse aiml", "cse ai and ml", "cse ai ml", "cs aiml", "aiml engineering",
     ):
         return "ai"
     if s in ("ds", "data science", "data sciences"):
@@ -658,12 +659,9 @@ def _hod_can_review_student(hod_user, student):
     if str(getattr(student, "assigned_hod_id", "") or "") == str(hod_user.id):
         return True
     hc = re.sub(r"\s+", " ", str(getattr(hod_user, "hod_college", "") or "all")).strip().lower()
-    hb = _canon_branch(getattr(hod_user, "hod_department", "") or "all")
     sc = re.sub(r"\s+", " ", str(getattr(student, "college", "") or "")).strip().lower()
-    sb = _canon_branch(getattr(student, "branch", "") or "")
     c_match = hc in ("", "all", "all colleges") or (sc and sc == hc)
-    b_match = hb in ("", "all", "all branches", "general") or (sb and sb == hb)
-    return bool(c_match and b_match)
+    return bool(c_match)
 
 
 def _get_hod_matched_students(db, hod_user):

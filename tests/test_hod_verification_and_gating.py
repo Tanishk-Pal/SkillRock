@@ -648,6 +648,90 @@ class HodVerificationAndGatingTestCase(unittest.TestCase):
         self.assertTrue(nc_frame["camera_healthy"])
         self.assertFalse(nc_frame["warning_triggered"])
 
+    def test_hod_same_college_any_branch_approval_and_aiml_canon(self):
+        from routes.teacher import _canon_branch
+        self.assertEqual(_canon_branch("AIML"), "ai")
+        self.assertEqual(_canon_branch("AI & ML"), "ai")
+        self.assertEqual(_canon_branch("CSE (AI & ML)"), "ai")
+        self.assertEqual(_canon_branch("CSE AI & ML"), "ai")
+
+        hod_aiml = User({
+            "name": "HOD AIML",
+            "email": "hod.aiml@bansal.test",
+            "role": "hod",
+            "is_hod": True,
+            "is_teacher": True,
+            "is_verified": True,
+            "hod_college": "Bansal College Of Engineering",
+            "hod_department": "AIML",
+            "assigned_year": "1",
+        }).save()
+
+        stu_aiml = User({
+            "name": "Student AI ML",
+            "email": "stu.aiml@bansal.test",
+            "role": "student",
+            "is_verified": True,
+            "college": "Bansal College Of Engineering",
+            "branch": "AI & ML",
+            "year": "1st Year",
+            "academic_year_num": 1,
+            "semester": 1,
+            "hod_approval_status": "pending",
+        }).save()
+
+        stu_cse_same_college = User({
+            "name": "Student CSE Same College",
+            "email": "stu.cse@bansal.test",
+            "role": "student",
+            "is_verified": True,
+            "college": "Bansal College Of Engineering",
+            "branch": "CSE",
+            "year": "1st Year",
+            "academic_year_num": 1,
+            "semester": 1,
+            "hod_approval_status": "pending",
+        }).save()
+
+        stu_other_college = User({
+            "name": "Student Other College",
+            "email": "stu.other@lnct.test",
+            "role": "student",
+            "is_verified": True,
+            "college": "LNCT Bhopal",
+            "branch": "AIML",
+            "year": "1st Year",
+            "academic_year_num": 1,
+            "semester": 1,
+            "hod_approval_status": "pending",
+        }).save()
+
+        self._login_session(hod_aiml)
+
+        r1 = self.client.post(
+            f"/teacher/hod/students/{stu_aiml.id}/decision",
+            data={"decision": "approve"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(User.get_by_id(stu_aiml.id).hod_approval_status, "approved")
+
+        r2 = self.client.post(
+            f"/teacher/hod/students/{stu_cse_same_college.id}/decision",
+            data={"decision": "approve"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(User.get_by_id(stu_cse_same_college.id).hod_approval_status, "approved")
+
+        r3 = self.client.post(
+            f"/teacher/hod/students/{stu_other_college.id}/decision",
+            data={"decision": "approve"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(r3.status_code, 403)
+        self.assertEqual(User.get_by_id(stu_other_college.id).hod_approval_status, "pending")
+
 
 if __name__ == "__main__":
     unittest.main()
