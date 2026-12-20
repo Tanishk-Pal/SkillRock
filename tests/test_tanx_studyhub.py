@@ -409,6 +409,43 @@ class TanxStudyHubTestCase(unittest.TestCase):
                 self.assertEqual(err, "")
                 m_bucket.assert_called_once()
 
+    def test_automatic_file_compression_reduces_pdf_and_image_size(self):
+        from pypdf import PdfWriter
+        from PIL import Image
+        from services.file_compressor import compress_study_file
+
+        # Build a true uncompressed PDF (raw uncompressed content stream)
+        raw_ops = b"q\n" + (b"0 0 0 rg 10 10 100 20 re f\n" * 400) + b"Q\n"
+        o1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        o2 = b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        o3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"
+        o4 = b"4 0 obj\n<< /Length " + str(len(raw_ops)).encode() + b" >>\nstream\n" + raw_ops + b"\nendstream\nendobj\n"
+        header = b"%PDF-1.4\n"
+        offs = []
+        body = bytearray(header)
+        for obj in (o1, o2, o3, o4):
+            offs.append(len(body))
+            body.extend(obj)
+        xref_off = len(body)
+        body.extend(b"xref\n0 5\n0000000000 65535 f \n")
+        for off in offs:
+            body.extend(f"{off:010d} 00000 n \n".encode())
+        body.extend(f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_off}\n%%EOF\n".encode())
+        big_pdf = bytes(body)
+
+        comp_pdf, was_comp, orig_sz, final_sz = compress_study_file(big_pdf, "pdf")
+        self.assertTrue(was_comp)
+        self.assertLess(final_sz, orig_sz)
+        self.assertTrue(comp_pdf.startswith(b"%PDF-"))
+
+        # Large uncompressed PNG -> resized & compressed
+        img_buf = io.BytesIO()
+        Image.new("RGB", (2400, 1800), color=(70, 130, 180)).save(img_buf, format="PNG", compress_level=0)
+        big_png = img_buf.getvalue()
+        comp_png, img_comp, png_orig, png_final = compress_study_file(big_png, "png")
+        self.assertTrue(img_comp)
+        self.assertLess(png_final, png_orig)
+
 
 if __name__ == "__main__":
     unittest.main()

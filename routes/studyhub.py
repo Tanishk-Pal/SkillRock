@@ -36,6 +36,7 @@ from services.supabase_storage import (
     upload_file,
     validate_upload_file,
 )
+from services.file_compressor import compress_study_file
 from services.studyhub_retention import (
     compute_expiration_date,
     get_retention_dashboard_stats,
@@ -384,6 +385,12 @@ def _handle_teacher_upload_inner():
         flash(file_info, "danger")
         return redirect(url_for("studyhub.teacher_dashboard"))
 
+    # Compress PDF / Image / DOCX before quota reservation & cloud upload to save storage
+    comp_bytes, was_compressed, orig_sz, final_sz = compress_study_file(file_info["data"], file_info["ext"])
+    file_info["data"] = comp_bytes
+    file_info["file_size"] = final_sz
+    file_info["original_uncompressed_size"] = orig_sz
+
     # Select healthy storage provider & atomically reserve Teacher -> Year -> Global quota
     provider = select_provider_for_upload(year_id=semester_to_year_id(semester), required_bytes=file_info["file_size"], check_health=False)
     if not provider:
@@ -478,7 +485,11 @@ def _handle_teacher_upload_inner():
         return redirect(url_for("studyhub.teacher_dashboard"))
 
     status_lbl = "published" if is_published else "saved as draft"
-    msg = f"✅ '{mat.title}' {status_lbl} successfully!"
+    comp_note = ""
+    if was_compressed and orig_sz > final_sz:
+        saved_pct = int(round(((orig_sz - final_sz) / orig_sz) * 100))
+        comp_note = f" (Compressed {orig_sz / (1024 * 1024):.2f} MB → {final_sz / (1024 * 1024):.2f} MB, saved {saved_pct}%)"
+    msg = f"✅ '{mat.title}' {status_lbl} successfully!{comp_note}"
     if _wants_json():
         return jsonify({"ok": True, "message": msg, "material": mat.to_public_dict()}), 201
     flash(msg, "success")
@@ -541,6 +552,9 @@ def teacher_edit(material_id):
                 return jsonify({"ok": False, "error": finfo}), 400
             flash(finfo, "danger")
             return redirect(request.referrer or url_for("studyhub.teacher_dashboard"))
+        comp_bytes, _, _, final_sz = compress_study_file(finfo["data"], finfo["ext"])
+        finfo["data"] = comp_bytes
+        finfo["file_size"] = final_sz
         new_storage_path = build_storage_path(mat.semester, mat.subject_code, finfo["original_name"])
         up_ok, up_err = upload_file(new_storage_path, finfo["data"], finfo["mime_type"])
         if not up_ok:
