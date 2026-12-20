@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast static asset delivery, and installability.
  */
 
-const CACHE_NAME = "skillrock-v1.4.1";
+const CACHE_NAME = "skillrock-v1.5.0";
 
 const PRECACHE_ASSETS = [
   "/",
@@ -110,5 +110,76 @@ self.addEventListener("fetch", (event) => {
       })
     );
     return;
+  }
+});
+
+// 4. Push Notifications — Native Android/OS notification support
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "SkillRock",
+    body: "You have a new update on SkillRock.",
+    url: "/",
+    tag: "skillrock-update"
+  };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = Object.assign(payload, parsed || {});
+    } catch (e) {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || "SkillRock", {
+      body: payload.body,
+      icon: payload.icon || "/static/img/icon-192.png",
+      badge: "/static/img/icon-192.png",
+      tag: payload.tag || "skillrock-update",
+      vibrate: [150, 75, 150],
+      data: { url: payload.url || "/" }
+    })
+  );
+});
+
+// 5. Notification Click — Focus existing app window or open target route
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification && event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ("focus" in client) {
+          client.focus();
+          if ("navigate" in client && client.url !== targetUrl) {
+            return client.navigate(targetUrl);
+          }
+          return client;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});
+
+// 6. Background Sync — Refresh core shell when connectivity resumes
+self.addEventListener("sync", (event) => {
+  if (event.tag === "skillrock-sync") {
+    event.waitUntil(
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS).catch(() => {}))
+    );
+  }
+});
+
+// 7. Periodic Background Sync — Keep key academic pages fresh
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "skillrock-refresh") {
+    event.waitUntil(
+      Promise.all([
+        fetch("/learning/courses", { credentials: "same-origin" }).catch(() => null),
+        fetch("/test-series", { credentials: "same-origin" }).catch(() => null)
+      ])
+    );
   }
 });

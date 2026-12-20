@@ -593,6 +593,25 @@ def create_app(config_class=Config):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return response
 
+    # Android TWA Digital Asset Links (for fullscreen APK without browser bar)
+    @app.route("/.well-known/assetlinks.json")
+    def android_assetlinks():
+        from flask import jsonify
+        raw_fps = os.getenv("ANDROID_ASSETLINKS_SHA256", "").strip()
+        fingerprints = [fp.strip() for fp in raw_fps.split(",") if fp.strip()]
+        pkg = os.getenv("ANDROID_PACKAGE_NAME", "in.skillrock.app").strip() or "in.skillrock.app"
+        payload = [
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": pkg,
+                    "sha256_cert_fingerprints": fingerprints,
+                },
+            }
+        ]
+        return jsonify(payload)
+
     # Native Favicon Endpoint (prevents 404 logs in browsers and search bots)
     @app.route("/favicon.ico")
     def favicon():

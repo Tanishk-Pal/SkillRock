@@ -1,15 +1,28 @@
 {
   "name": "SkillRock — Learn, Build & Certify",
   "short_name": "SkillRock",
-  "description": "Learn free video courses, build real-world software projects, and earn verified certificates.",
+  "description": "Learn free video courses, build real-world software projects, take proctored college tests, and access Tanx StudyHub notes.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
   "background_color": "#0F172A",
   "theme_color": "#6366F1",
   "orientation": "portrait-primary",
   "scope": "/",
   "lang": "en",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": [
+      "navigate-existing",
+      "auto"
+    ]
+  },
   "icons": [
     {
       "src": "/static/img/icon-192.png",
@@ -39,6 +52,83 @@
       "src": "/static/img/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Test Series & Exams",
+      "short_name": "Tests",
+      "description": "Attempt college unit tests and company test series",
+      "url": "/test-series",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tanx StudyHub",
+      "short_name": "StudyHub",
+      "description": "Browse verified college notes and assignments",
+      "url": "/studyhub",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Learn & Build Courses",
+      "short_name": "Courses",
+      "description": "Watch curated coding courses and earn certificates",
+      "url": "/learning/courses",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Ski AI Assistant",
+      "short_name": "Ski AI",
+      "description": "Chat with Ski your learning assistant",
+      "url": "/ski",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "share_target": {
+    "action": "/studyhub",
+    "method": "GET",
+    "params": {
+      "title": "q",
+      "text": "q"
+    }
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "web+skillrock",
+      "url": "/learning/courses?q=%s"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/static/img/skillrock-og-banner.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "SkillRock — Learn, Build & Certify"
     }
   ],
   "categories": [

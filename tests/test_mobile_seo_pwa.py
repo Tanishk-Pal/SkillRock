@@ -77,5 +77,29 @@ class TestMobileSeoPwa(unittest.TestCase):
             self.assertIn('mobile-course-action-card', html)
             self.assertIn('course-module-tabs-wrapper', html)
 
+    def test_android_apk_pwa_capabilities_and_assetlinks(self):
+        """Verify PWABuilder Android APK manifest capabilities, SW push/sync, and assetlinks."""
+        m_res = self.client.get("/manifest.json")
+        self.assertEqual(m_res.status_code, 200)
+        m_data = json.loads(m_res.data.decode("utf-8"))
+        self.assertEqual(m_data.get("dir"), "ltr")
+        self.assertIn("standalone", m_data.get("display_override", []))
+        self.assertIn("launch_handler", m_data)
+        self.assertTrue(len(m_data.get("shortcuts", [])) >= 3)
+        self.assertIn("share_target", m_data)
+        self.assertIn("protocol_handlers", m_data)
+
+        sw_res = self.client.get("/sw.js")
+        sw_txt = sw_res.data.decode("utf-8")
+        self.assertIn('addEventListener("push"', sw_txt)
+        self.assertIn('addEventListener("notificationclick"', sw_txt)
+        self.assertIn('addEventListener("sync"', sw_txt)
+        self.assertIn('addEventListener("periodicsync"', sw_txt)
+
+        al_res = self.client.get("/.well-known/assetlinks.json")
+        self.assertEqual(al_res.status_code, 200)
+        al_data = json.loads(al_res.data.decode("utf-8"))
+        self.assertEqual(al_data[0]["target"]["package_name"], "in.skillrock.app")
+
 if __name__ == "__main__":
     unittest.main()
