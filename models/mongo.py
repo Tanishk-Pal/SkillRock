@@ -2602,13 +2602,18 @@ class Assignment:
 
     @classmethod
     def get_by_courses(cls, course_ids):
-        """Batch fetches assignments for multiple courses in a single query."""
+        """Batch fetches Milestone 1 assignments for multiple courses in a single query."""
         if not course_ids:
             return {}
         db = get_db()
         str_ids = [str(cid) for cid in course_ids if cid]
-        docs = db[cls.collection_name].find({"course_id": {"$in": str_ids}})
-        return {str(doc.get("course_id")): cls(doc) for doc in docs}
+        docs = db[cls.collection_name].find({"course_id": {"$in": str_ids}}).sort("step_number", 1)
+        result = {}
+        for doc in docs:
+            cid = str(doc.get("course_id"))
+            if cid not in result:
+                result[cid] = cls(doc)
+        return result
 
 
 class Enrollment:

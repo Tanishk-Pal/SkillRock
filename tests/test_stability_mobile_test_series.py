@@ -234,6 +234,53 @@ class StabilityMobileTestSeriesTests(unittest.TestCase):
         self.assertIn("O(log n)", res_html)
         self.assertNotIn("opt_2", res_html)
 
+    def test_r4_all_courses_assignment_and_certificate_open_cleanly(self):
+        self._login("aarav.stable@skillrock.test", "TestPass123!")
+        from models import ensure_default_courses
+        from models.mongo import Certificate
+        ensure_default_courses()
+        Course._published_courses_cache = None
+        courses = Course.get_published_courses()
+        self.assertTrue(len(courses) >= 10)
+        for c in courses:
+            asg = c.assignment
+            self.assertIsNotNone(asg, f"Missing assignment for {c.slug}")
+            enr = Enrollment.get_by_user_course(self.student.id, c.id)
+            if not enr:
+                enr = Enrollment({
+                    "user_id": str(self.student.id),
+                    "course_id": str(c.id),
+                    "status": "in_progress",
+                })
+            enr.watch_percent = 90
+            enr.video_completed = True
+            enr.save()
+
+            page = self.client.get(f"/learning/courses/{c.slug}").get_data(as_text=True)
+            self.assertNotIn('href="#project-assignment"', page)
+            self.assertIn(f"/learning/submit/{asg.id}", page)
+            self.assertIn("Open &amp; Submit Assignment to Unlock Certificate", page)
+
+            asg_detail = self.client.get(f"/learning/assignment/{asg.id}")
+            self.assertEqual(asg_detail.status_code, 200, f"assignment_detail failed for {c.slug}")
+
+            sub_page = self.client.get(f"/learning/submit/{asg.id}")
+            self.assertEqual(sub_page.status_code, 200, f"submit_project failed for {c.slug}")
+
+        # Verify certificate opens cleanly for a completed course
+        sample_c = courses[0]
+        cert = Certificate({
+            "user_id": str(self.student.id),
+            "course_id": str(sample_c.id),
+            "certificate_id": "SR-TEST-9999",
+            "student_name": self.student.name,
+            "course_title": sample_c.title,
+        }).save()
+        cert_resp = self.client.get(f"/learning/certificate/{cert.certificate_id}")
+        self.assertEqual(cert_resp.status_code, 200)
+        c_html = self.client.get(f"/learning/courses/{sample_c.slug}").get_data(as_text=True)
+        self.assertIn(f"/learning/certificate/{cert.certificate_id}", c_html)
+
 
 if __name__ == "__main__":
     unittest.main()

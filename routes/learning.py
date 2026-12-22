@@ -977,6 +977,9 @@ def submit_project(assignment_id):
         next_asg = Assignment.get_by_course_and_step(course.id, step_num + 1)
         if next_asg:
             return redirect(url_for("learning.assignment_detail", assignment_id=next_asg.id))
+        cert = Certificate.get_by_user_course(current_user.id, course.id)
+        if cert and getattr(cert, "certificate_id", None):
+            return redirect(url_for("learning.view_certificate", cert_id=cert.certificate_id))
         return redirect(url_for("learning.my_learning"))
 
     is_project = assignment.is_project_based

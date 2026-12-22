@@ -748,6 +748,8 @@
 
                                 {% elif assignment %}
 
+                                    <div class="project-submit-slot">
+
                                     {% if enrollment.video_completed or enrollment.watch_percent >= 80 %}
 
                                         <a href="{{ url_for('learning.submit_project', assignment_id=assignment.id) }}" class="btn btn-primary" style="width: 100%; justify-content: center; font-weight: 800; padding: 12px; font-size: 0.95rem; box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);">
@@ -769,6 +771,8 @@
                                         </div>
 
                                     {% endif %}
+
+                                    </div>
 
                                 {% endif %}
 
@@ -1459,10 +1463,22 @@
                             <i data-lucide="award" style="width: 20px; height: 20px;"></i>
                             <span>View & Download Official Certificate (ID: {{ certificate.certificate_id }})</span>
                         </a>
+                        {% elif submission and assignment %}
+                        <a href="{{ url_for('learning.submit_project', assignment_id=assignment.id) }}" class="btn btn-secondary" style="width: 100%; justify-content: center; font-weight: 800; padding: 14px; font-size: 1rem; display: inline-flex; align-items: center; gap: 8px;">
+                            <i data-lucide="file-check" style="width: 18px; height: 18px;"></i>
+                            <span>Submission Status: {{ submission.status_label }} &rarr;</span>
+                        </a>
+                        {% elif enrollment and (enrollment.video_completed or enrollment.watch_percent >= 80) and assignment %}
+                        <a href="{{ url_for('learning.submit_project', assignment_id=assignment.id) }}" class="btn btn-primary" style="width: 100%; justify-content: center; font-weight: 800; padding: 14px; font-size: 1rem; display: inline-flex; align-items: center; gap: 8px;">
+                            <i data-lucide="upload-cloud" style="width: 18px; height: 18px;"></i>
+                            <span>Open &amp; Submit Assignment to Unlock Certificate &rarr;</span>
+                        </a>
                         {% else %}
+                        <div class="project-submit-slot">
                         <button type="button" onclick="switchCourseTab('tab-learn')" class="btn btn-primary" style="width: 100%; justify-content: center; font-weight: 800; padding: 14px; font-size: 1rem;">
                             <span>Continue Learning to Unlock Certificate</span>
                         </button>
+                        </div>
                         {% endif %}
                     </div>
                 </div>
@@ -1913,8 +1929,8 @@
                                 {% endif %}
                             </div>
                         </div>
-                        {% if enrollment.watch_percent >= 80 and assignment %}
-                            <a href="#project-assignment" class="btn btn-primary" style="padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 0.82rem; text-align: center; text-decoration: none; justify-content: center;">
+                        {% if (enrollment.video_completed or enrollment.watch_percent >= 80) and assignment %}
+                            <a href="{{ url_for('learning.submit_project', assignment_id=assignment.id) }}" class="btn btn-primary" style="padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 0.82rem; text-align: center; text-decoration: none; justify-content: center;">
                                 <span>Go to Assignment &rarr;</span>
                             </a>
                         {% endif %}
@@ -3376,6 +3392,14 @@ function switchCourseTab(tabId) {
         lucide.createIcons();
     }
 }
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (window.location.hash === '#project-assignment') {
+        switchCourseTab('tab-build');
+        const el = document.getElementById('project-assignment');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+});
 
 function seekToChapter(seconds) {
     const ov = document.getElementById('skillrockCompletionOverlay');
