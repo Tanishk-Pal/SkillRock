@@ -3,6 +3,33 @@
 {% block title %}{% if assessment %}Edit Examination — {{ assessment.title }}{% else %}Create Examination — Teacher Assessment Suite{% endif %} — SkillRock{% endblock %}
 
 {% block content %}
+<style>
+  html[data-theme="light"] .test-creation-container select,
+  html[data-theme="light"] .test-creation-container select option,
+  html[data-theme="light"] #customSubjectModal select,
+  html[data-theme="light"] #customSubjectModal select option {
+    color-scheme: light !important;
+    background-color: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+  html[data-theme="light"] .test-creation-container select option:checked,
+  html[data-theme="light"] .test-creation-container select option:hover {
+    background-color: #EEF2FF !important;
+    color: #1E1B4B !important;
+  }
+  html[data-theme="light"] #customSubjectModal > div,
+  html[data-theme="light"] #bulkImportModal > div {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    border-color: #CBD5E1 !important;
+  }
+  html[data-theme="light"] #customSubjectModal h3,
+  html[data-theme="light"] #bulkImportModal h3,
+  html[data-theme="light"] .test-creation-container h1,
+  html[data-theme="light"] .test-creation-container h3 {
+    color: #0F172A !important;
+  }
+</style>
 <div class="test-creation-container" style="max-width: 1040px; margin: 0 auto; padding-bottom: 60px;">
 
     <!-- Top Breadcrumb & Heading -->

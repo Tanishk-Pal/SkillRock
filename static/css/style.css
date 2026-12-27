@@ -2941,22 +2941,34 @@ html[data-theme="light"] main [style*="background: linear-gradient(135deg, #F59E
   color: #0F172A !important;
 }
 
-/* Ensure form controls (inputs, selects, textareas) in Test Console / Forms stay crisp dark-on-light in Light Mode */
-html[data-theme="light"] main input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
-html[data-theme="light"] main select,
-html[data-theme="light"] main textarea,
-html[data-theme="light"] main .form-control,
-html[data-theme="light"] main input[style*="background: #0F172A"],
-html[data-theme="light"] main select[style*="background: #0F172A"],
-html[data-theme="light"] main textarea[style*="background: #0F172A"],
-html[data-theme="light"] main input[style*="background: #1E293B"],
-html[data-theme="light"] main select[style*="background: #1E293B"],
-html[data-theme="light"] main textarea[style*="background: #1E293B"],
-html[data-theme="light"] main select option {
+/* Ensure form controls (inputs, selects, textareas) in Test Console / Forms / Modals stay crisp dark-on-light in Light Mode */
+html[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+html[data-theme="light"] select,
+html[data-theme="light"] textarea,
+html[data-theme="light"] .form-control,
+html[data-theme="light"] input[style*="background: #0F172A"],
+html[data-theme="light"] select[style*="background: #0F172A"],
+html[data-theme="light"] textarea[style*="background: #0F172A"],
+html[data-theme="light"] input[style*="background: #1E293B"],
+html[data-theme="light"] select[style*="background: #1E293B"],
+html[data-theme="light"] textarea[style*="background: #1E293B"] {
+  color-scheme: light !important;
   background-color: #FFFFFF !important;
-  background: #FFFFFF !important;
+  background-image: none !important;
   color: #0F172A !important;
   border-color: #CBD5E1 !important;
+}
+html[data-theme="light"] select option,
+html[data-theme="light"] select optgroup {
+  color-scheme: light !important;
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+}
+html[data-theme="light"] select option:checked,
+html[data-theme="light"] select option:hover,
+html[data-theme="light"] select option:focus {
+  background-color: #EEF2FF !important;
+  color: #1E1B4B !important;
 }
 
 html[data-theme="light"] main input::placeholder,
