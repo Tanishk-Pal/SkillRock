@@ -863,11 +863,6 @@
 
                     </a>
 
-                    <a href="{{ url_for('challenge.catalog') }}" class="btn btn-secondary btn-sm pw-visitor-nav-link" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.2) 100%); border-color: rgba(245, 158, 11, 0.5); color: #FBBF24; border-radius: 9999px; padding: 6px 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;">
-                        <i data-lucide="trophy" style="width: 14px; height: 14px; color: #F59E0B;"></i>
-                        <span>Monthly Challenge</span>
-                    </a>
-
                     <a href="{{ url_for('test_series.landing') }}" class="btn btn-secondary btn-sm pw-visitor-nav-link" style="background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); color: #FFFFFF; border-radius: 9999px; padding: 6px 14px; font-weight: 600;">
 
                         <i data-lucide="file-check-2" style="width: 14px; height: 14px;"></i>
@@ -876,20 +871,13 @@
 
                     </a>
 
-                    <a href="{{ url_for('ai.ski_hub') }}" class="btn btn-secondary btn-sm pw-visitor-nav-link" style="background: rgba(236, 72, 153, 0.18); border-color: rgba(236, 72, 153, 0.4); color: #F472B6; border-radius: 9999px; padding: 6px 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" title="Meet Ski • Your AI Jarvis Assistant">
-                        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #EC4899; box-shadow: 0 0 6px #EC4899;"></span>
-                        <span>Ski Assistant</span>
-                    </a>
-
                     <div class="pw-visitor-mobile-menu-wrap" style="position: relative; display: inline-flex; align-items: center;">
                         <button type="button" id="visitorMobileMenuBtn" class="btn btn-secondary btn-sm" style="display: none; border-radius: 9999px; padding: 6px 10px;" aria-label="Menu" aria-expanded="false" onclick="var m=document.getElementById('visitorMobileMenu'); if(m){var open=m.style.display==='flex'; m.style.display=open?'none':'flex'; this.setAttribute('aria-expanded', String(!open));}">
                             <i data-lucide="menu" style="width: 18px; height: 18px;"></i>
                         </button>
                         <div id="visitorMobileMenu" style="display: none; position: fixed; top: 58px; right: 10px; left: 10px; flex-direction: column; gap: 8px; padding: 12px; background: var(--nav-bg, #0F172A); border: 1px solid var(--border-color, rgba(255,255,255,0.12)); border-radius: 14px; box-shadow: 0 16px 36px rgba(0,0,0,0.45); z-index: 1200;">
                             <a href="{{ url_for('learning.courses_list') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start;">Courses</a>
-                            <a href="{{ url_for('challenge.catalog') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #FBBF24;">Monthly Challenge</a>
                             <a href="{{ url_for('test_series.landing') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start;">Test Series</a>
-                            <a href="{{ url_for('ai.ski_hub') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #F472B6;">Ski Assistant</a>
                             <a href="{{ url_for('auth.faculty_login') }}" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: flex-start; color: #10B981;">Teacher / HOD / Director Login</a>
                         </div>
                     </div>
@@ -939,20 +927,6 @@
 
                     <span>Learn & Build</span>
 
-                </a>
-
-                <a href="{{ url_for('challenge.catalog') }}" 
-                   class="pw-nav-item {% if request.endpoint and 'challenge.' in request.endpoint %}active{% endif %}">
-                    <i data-lucide="trophy" style="color: #F59E0B;"></i>
-                    <span>Monthly Challenge</span>
-                    <span class="pw-nav-badge" style="background: linear-gradient(135deg, #F59E0B, #D97706); color: #0F172A; font-weight: 800;">₹499 REFUND</span>
-                </a>
-
-                <a href="{{ url_for('ai.ski_hub') }}" 
-                   class="pw-nav-item {% if request.endpoint == 'ai.ski_hub' %}active{% endif %}">
-                    <i data-lucide="bot" style="color: #EC4899;"></i>
-                    <span>Ski Assistant</span>
-                    <span class="pw-nav-badge" style="background: linear-gradient(135deg, #EC4899, #8B5CF6); color: #FFFFFF; font-weight: 800;">JARVIS</span>
                 </a>
 
                 <a href="{{ url_for('test_series.landing') }}"
@@ -1363,19 +1337,23 @@
 
         </a>
 
-        <a href="{{ url_for('challenge.catalog') }}" class="mobile-bottom-item {% if request.endpoint and 'challenge.' in request.endpoint %}active{% endif %}" aria-label="Monthly Challenge">
+        <a href="{{ url_for('chat.chat_inbox') }}" class="mobile-bottom-item {% if request.endpoint and 'chat.' in request.endpoint %}active{% endif %}" aria-label="Messages" style="position: relative;">
 
-            <i data-lucide="trophy" style="color: #F59E0B;"></i>
+            <i data-lucide="send"></i>
 
-            <span>Challenge</span>
+            {% if unread_messages_count and unread_messages_count > 0 %}
+            <span style="position: absolute; top: 4px; right: 16%; background: #EF4444; color: #FFFFFF; font-size: 9px; font-weight: 800; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 9999px; padding: 0 4px;">{{ unread_messages_count }}</span>
+            {% endif %}
+
+            <span>Messages</span>
 
         </a>
 
-        <a href="{{ url_for('ai.ski_hub') }}" class="mobile-bottom-item {% if request.endpoint == 'ai.ski_hub' %}active{% endif %}" aria-label="Ski Assistant">
+        <a href="{{ url_for('studyhub.library') }}" class="mobile-bottom-item {% if request.endpoint and 'studyhub.' in request.endpoint %}active{% endif %}" aria-label="Tanx StudyHub">
 
-            <i data-lucide="bot" style="color: #EC4899;"></i>
+            <i data-lucide="library" style="color: #818CF8;"></i>
 
-            <span>Ski</span>
+            <span>StudyHub</span>
 
         </a>
 

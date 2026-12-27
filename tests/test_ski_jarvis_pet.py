@@ -89,15 +89,16 @@ class TestSkiJarvisPet(unittest.TestCase):
         self.assertEqual(data.get("bot_name"), "Ski")
 
     def test_sidebar_skillbot_removed_and_ski_assistant_present(self):
-        """Verifies SkillBot AI tab is removed and Ski Assistant tab is active in base template."""
+        """Verifies SkillBot/Ski/Challenge tabs are removed while floating Ski widget remains active."""
         with open("templates/base.html", "r", encoding="utf-8") as f:
             content = f.read()
 
-        # SkillBot AI link must be gone from the sidebar
         self.assertNotIn("<span>SkillBot AI</span>", content)
-        # Ski Assistant link with JARVIS badge must be present
-        self.assertIn("<span>Ski Assistant</span>", content)
-        self.assertIn("JARVIS", content)
+        self.assertNotIn("<span>Ski Assistant</span>", content)
+        self.assertNotIn("<span>Monthly Challenge</span>", content)
+        self.assertIn("ski_floating_widget.html", content)
+        self.assertIn("<span>Messages</span>", content)
+        self.assertIn("<span>StudyHub</span>", content)
 
     def test_ski_cute_hinglish_voice_and_autonomous_features(self):
         """Verifies cute child Hinglish persona, autonomous roaming and wake word in templates."""
