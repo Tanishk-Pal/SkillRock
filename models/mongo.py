@@ -1720,9 +1720,11 @@ class Message:
                 {"sender_id": u2, "receiver_id": u1}
             ]
         }
-        total = db[cls.collection_name].count_documents(query)
-        skip_count = max(0, total - limit) if limit else 0
-        docs = db[cls.collection_name].find(query).sort("created_at", 1).skip(skip_count)
+        cursor = db[cls.collection_name].find(query).sort("created_at", -1)
+        if limit:
+            cursor = cursor.limit(int(limit))
+        docs = list(cursor)
+        docs.reverse()
         return [cls(d) for d in docs]
 
     @classmethod

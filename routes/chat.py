@@ -192,22 +192,27 @@ def conversation(partner_id):
 @chat_bp.route("/api/chat/<partner_id>/messages", methods=["GET"])
 @login_required
 def api_get_messages(partner_id):
-    """API endpoint to poll recent messages in real time."""
-    partner = User.get_by_id(partner_id)
+    """API endpoint to poll recent messages or switch threads in real time."""
+    partners_map = User.get_by_ids([str(partner_id)], projection=CHAT_PARTNER_PROJECTION)
+    partner = partners_map.get(str(partner_id))
     if not partner:
         return jsonify({"error": "User not found"}), 404
-        
-    # Mark as read
-    Message.mark_conversation_as_read(current_user.id, partner.id)
+
     messages = Message.get_conversation(current_user.id, partner.id)
-    
+    # Only issue a MongoDB write when there is actually an unread message from this partner
+    should_mark = request.args.get("mark_read", "1") != "0"
+    if should_mark and any((not m.is_read) and str(m.sender_id) == str(partner.id) for m in messages):
+        Message.mark_conversation_as_read(current_user.id, partner.id)
+
     response = jsonify({
         "success": True,
         "messages": [m.to_dict() for m in messages],
         "partner": {
             "id": str(partner.id),
             "name": partner.name,
-            "avatar_url": partner.avatar_url
+            "avatar_url": partner.avatar_url,
+            "branch": getattr(partner, "branch", "") or "",
+            "college": getattr(partner, "college", "") or "",
         }
     })
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
@@ -230,8 +235,8 @@ def api_unread_summary():
 @login_required
 def api_send_message(partner_id):
     """API endpoint to send a direct message in real time."""
-    partner = User.get_by_id(partner_id)
-    if not partner:
+    partners_map = User.get_by_ids([str(partner_id)], projection={"_id": 1})
+    if str(partner_id) not in partners_map:
         return jsonify({"error": "User not found"}), 404
         
     data = request.get_json(silent=True) or {}
@@ -243,7 +248,7 @@ def api_send_message(partner_id):
     # Create and persist message in MongoDB
     msg = Message.send(
         sender_id=str(current_user.id),
-        receiver_id=str(partner.id),
+        receiver_id=str(partner_id),
         text=text
     )
     

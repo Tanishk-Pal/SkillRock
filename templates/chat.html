@@ -4,18 +4,23 @@
 
 {% block head %}
 <style>
+    .chat-shell-wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+    }
+
     .chat-layout {
         display: grid;
-        grid-template-columns: 320px 1fr;
-        height: calc(100vh - 160px);
+        grid-template-columns: 340px 1fr;
+        height: calc(100vh - 118px);
         min-height: 540px;
-        max-height: 750px;
+        max-height: 820px;
         background: var(--bg-card);
         border: 1px solid var(--border-color);
-        border-radius: var(--radius-md);
+        border-radius: 18px;
         box-shadow: var(--shadow-card);
         overflow: hidden;
-        margin-bottom: 24px;
+        margin-bottom: 16px;
     }
 
     /* Sidebar Conversation List */
@@ -23,53 +28,82 @@
         border-right: 1px solid var(--border-color);
         display: flex;
         flex-direction: column;
-        background: var(--bg-elevated);
+        background: var(--bg-card);
+        min-height: 0;
     }
 
     .chat-sidebar-header {
-        padding: 16px;
+        padding: 16px 18px 12px;
         border-bottom: 1px solid var(--border-color);
         background: var(--bg-card);
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 10px;
     }
 
     .chat-sidebar-title {
-        font-size: 1.15rem;
-        font-weight: 700;
+        font-size: 1.18rem;
+        font-weight: 800;
         color: var(--text-main);
         margin: 0;
         display: flex;
         align-items: center;
         gap: 8px;
+        letter-spacing: -0.01em;
+    }
+
+    .chat-conn-link {
+        color: var(--primary-action);
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 5px 10px;
+        border-radius: 9999px;
+        background: rgba(99, 102, 241, 0.1);
+        transition: background 0.15s ease;
+    }
+    .chat-conn-link:hover {
+        background: rgba(99, 102, 241, 0.18);
     }
 
     .chat-search-wrap {
         padding: 10px 14px;
         border-bottom: 1px solid var(--border-color);
         background: var(--bg-card);
+        position: relative;
     }
 
     .chat-search-input {
         width: 100%;
-        padding: 8px 12px;
-        font-size: 0.85rem;
+        padding: 9px 14px 9px 36px;
+        font-size: 0.86rem;
         border: 1px solid var(--border-color);
-        border-radius: var(--radius-full);
+        border-radius: 9999px;
         outline: none;
-        background: var(--bg-input);
+        background: var(--bg-input, var(--bg-elevated));
         color: var(--text-main);
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .chat-search-input:focus {
-        border-color: var(--border-focus);
-        background: var(--bg-card);
+        border-color: var(--primary-action);
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
+    .chat-search-icon {
+        position: absolute;
+        left: 26px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--text-muted);
+        pointer-events: none;
+        width: 15px;
+        height: 15px;
     }
 
     .chat-contacts-list {
         flex: 1;
         overflow-y: auto;
-        padding: 6px;
+        padding: 8px;
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -80,27 +114,49 @@
         align-items: center;
         gap: 12px;
         padding: 10px 12px;
-        border-radius: var(--radius-sm);
+        border-radius: 14px;
         text-decoration: none;
         color: inherit;
-        transition: var(--transition);
+        transition: background-color 0.12s ease, transform 0.1s ease;
         position: relative;
+        cursor: pointer;
+        border: 1px solid transparent;
     }
     .contact-item:hover {
         background: var(--bg-hover);
     }
     .contact-item.active {
-        background: var(--primary-purple-light);
-        border: 1px solid rgba(81, 69, 205, 0.3);
+        background: rgba(99, 102, 241, 0.12);
+        border-color: rgba(99, 102, 241, 0.28);
+    }
+    .contact-item:active {
+        transform: scale(0.99);
+    }
+
+    .contact-avatar-wrap {
+        position: relative;
+        flex-shrink: 0;
     }
 
     .contact-avatar {
-        width: 44px;
-        height: 44px;
+        width: 48px;
+        height: 48px;
         border-radius: 50%;
         object-fit: cover;
-        flex-shrink: 0;
-        border: 1px solid var(--border-color);
+        display: block;
+        border: 1.5px solid var(--border-color);
+        background: var(--bg-elevated);
+    }
+
+    .contact-online-dot {
+        position: absolute;
+        right: 1px;
+        bottom: 1px;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: #10B981;
+        border: 2px solid var(--bg-card);
     }
 
     .contact-info {
@@ -109,15 +165,16 @@
     }
 
     .contact-name {
-        font-weight: 600;
+        font-weight: 700;
         font-size: 0.92rem;
-        color: var(--primary-navy);
+        color: var(--text-main);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 6px;
     }
 
     .contact-snippet {
@@ -128,14 +185,23 @@
         text-overflow: ellipsis;
         margin-top: 2px;
     }
+    .contact-item.has-unread .contact-snippet {
+        color: var(--text-main);
+        font-weight: 700;
+    }
 
     .unread-pill {
-        background: var(--primary-blue);
+        background: #6366F1;
         color: #FFFFFF;
-        font-size: 0.72rem;
-        font-weight: 700;
-        padding: 2px 7px;
-        border-radius: var(--radius-full);
+        font-size: 0.7rem;
+        font-weight: 800;
+        min-width: 20px;
+        height: 20px;
+        line-height: 20px;
+        text-align: center;
+        padding: 0 6px;
+        border-radius: 9999px;
+        flex-shrink: 0;
     }
 
     /* Main Chat Panel */
@@ -144,43 +210,98 @@
         flex-direction: column;
         background: var(--bg-card);
         height: 100%;
+        min-height: 0;
         overflow: hidden;
     }
 
     .chat-header {
-        padding: 14px 20px;
+        padding: 12px 18px;
         border-bottom: 1px solid var(--border-color);
         background: var(--bg-card);
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 10px;
         z-index: 2;
+        flex-shrink: 0;
     }
 
     .chat-header-user {
         display: flex;
         align-items: center;
         gap: 12px;
+        min-width: 0;
+    }
+
+    .chat-header-meta {
+        min-width: 0;
+    }
+    .chat-header-name {
+        font-weight: 800;
+        font-size: 0.98rem;
+        color: var(--text-main);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .chat-header-sub {
+        font-size: 0.76rem;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .chat-header-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-shrink: 0;
     }
 
     .chat-messages-container {
         flex: 1;
         overflow-y: auto;
-        padding: 24px 20px;
+        padding: 18px 20px 14px;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 10px;
         background: var(--bg-page);
+        scroll-behavior: auto;
+        overscroll-behavior: contain;
+    }
+
+    .chat-intro-card {
+        text-align: center;
+        padding: 18px 12px 12px;
+        color: var(--text-muted);
+        font-size: 0.82rem;
+    }
+    .chat-intro-avatar {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        object-fit: cover;
+        margin-bottom: 8px;
+        border: 2px solid var(--border-color);
+    }
+
+    @keyframes igMsgPop {
+        0% { opacity: 0; transform: translateY(6px) scale(0.98); }
+        100% { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     .msg-row {
         display: flex;
         flex-direction: column;
-        max-width: 75%;
+        max-width: 74%;
         margin-bottom: 2px;
     }
+    .msg-row.new-msg {
+        animation: igMsgPop 0.16s ease-out;
+    }
 
-    /* FRONT ONE (Opposite Person / Partner) -> LEFT SIDE */
+    /* Partner -> LEFT */
     .msg-row.them {
         align-self: flex-start;
         align-items: flex-start;
@@ -197,6 +318,7 @@
         width: 28px;
         height: 28px;
         border-radius: 50%;
+        object-fit: cover;
         border: 1px solid var(--border-color);
         background: var(--bg-elevated);
         flex-shrink: 0;
@@ -207,23 +329,23 @@
         background: var(--bg-card);
         color: var(--text-main);
         border: 1px solid var(--border-color);
-        border-radius: 18px 18px 18px 4px;
-        box-shadow: var(--shadow-sm);
-        padding: 10px 16px;
+        border-radius: 20px 20px 20px 6px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        padding: 10px 15px;
         font-size: 0.92rem;
-        line-height: 1.45;
+        line-height: 1.42;
         word-break: break-word;
     }
 
     .msg-row.them .msg-time {
-        font-size: 0.72rem;
-        color: #94A3B8;
-        margin-top: 4px;
+        font-size: 0.7rem;
+        color: var(--text-muted);
+        margin-top: 3px;
         padding-left: 36px;
         text-align: left;
     }
 
-    /* OUR CHAT (Logged-in User) -> RIGHT SIDE */
+    /* Me -> RIGHT */
     .msg-row.me {
         align-self: flex-end;
         align-items: flex-end;
@@ -238,14 +360,13 @@
         position: relative;
     }
 
-    /* Instagram-Style Message Action Buttons (Edit & Unsend/Delete) */
     .msg-actions {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 4px;
         opacity: 0;
         visibility: hidden;
-        transition: opacity 0.2s ease, transform 0.2s ease;
+        transition: opacity 0.15s ease, transform 0.15s ease;
         transform: scale(0.92);
         order: -1;
     }
@@ -259,7 +380,7 @@
     }
 
     .msg-action-btn {
-        background: var(--bg-elevated);
+        background: var(--bg-card);
         border: 1px solid var(--border-color);
         color: var(--text-secondary);
         border-radius: 50%;
@@ -269,32 +390,52 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: all 0.12s ease;
         padding: 0;
     }
-
     .msg-action-btn:hover {
         background: var(--bg-hover);
         color: var(--primary-action);
-        transform: scale(1.1);
-        box-shadow: var(--shadow-sm);
+        transform: scale(1.08);
     }
-
     .msg-action-btn.delete-btn:hover {
         color: #EF4444;
         border-color: #FECACA;
         background: #FEF2F2;
     }
 
-    @media (max-width: 768px) {
-        .msg-actions {
-            opacity: 0.85;
-            visibility: visible;
-        }
+    .msg-row.me .msg-bubble {
+        background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%);
+        color: #FFFFFF;
+        border: none;
+        border-radius: 20px 20px 6px 20px;
+        box-shadow: 0 2px 8px rgba(79, 70, 229, 0.24);
+        padding: 10px 15px;
+        font-size: 0.92rem;
+        line-height: 1.42;
+        word-break: break-word;
+        transition: opacity 0.15s ease;
+    }
+    .msg-row.me.msg-sending .msg-bubble {
+        opacity: 0.78;
+    }
+    .msg-row.me.msg-failed .msg-bubble {
+        background: #DC2626;
+    }
+
+    .msg-row.me .msg-time {
+        font-size: 0.7rem;
+        color: var(--text-muted);
+        margin-top: 3px;
+        padding-right: 4px;
+        text-align: right;
+        display: flex;
+        align-items: center;
+        gap: 4px;
     }
 
     .edited-badge {
-        font-size: 0.70rem;
+        font-size: 0.7rem;
         opacity: 0.82;
         margin-left: 5px;
         font-style: italic;
@@ -308,117 +449,115 @@
         background: var(--bg-card);
         padding: 4px 6px;
         border-radius: 12px;
-        border: 1.5px solid var(--border-focus);
-        box-shadow: var(--shadow-sm);
+        border: 1.5px solid var(--primary-action);
     }
-
     .inline-edit-input {
         border: none;
         outline: none;
         font-size: 0.88rem;
         padding: 6px 10px;
-        min-width: 170px;
+        min-width: 160px;
         max-width: 260px;
         color: var(--text-main);
         border-radius: 8px;
         background: var(--bg-elevated);
     }
-
     .inline-edit-btn {
         border: none;
-        background: var(--primary-action);
-        color: var(--primary-action-text);
-        border-radius: 6px;
+        background: #6366F1;
+        color: #FFFFFF;
+        border-radius: 8px;
         padding: 5px 10px;
         font-size: 0.78rem;
-        font-weight: 600;
+        font-weight: 700;
         cursor: pointer;
-        transition: background 0.15s ease;
     }
-
-    .inline-edit-btn:hover {
-        background: var(--primary-action-hover);
-    }
-
     .inline-edit-cancel {
         border: none;
         background: var(--bg-hover);
         color: var(--text-secondary);
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 5px 8px;
         font-size: 0.78rem;
         cursor: pointer;
     }
 
-    .msg-row.me .msg-bubble {
-        background: var(--primary-action);
-        color: var(--primary-action-text);
-        border: none;
-        border-radius: 18px 18px 4px 18px;
-        box-shadow: 0 2px 8px rgba(81, 69, 205, 0.22);
-        padding: 10px 16px;
-        font-size: 0.92rem;
-        line-height: 1.45;
-        word-break: break-word;
-        transition: transform 0.2s ease, opacity 0.2s ease;
-    }
-
-    .msg-row.me .msg-time {
-        font-size: 0.72rem;
-        color: #94A3B8;
-        margin-top: 4px;
-        padding-right: 4px;
-        text-align: right;
-    }
-
-    /* Composer Bar */
+    /* Composer Bar (Instagram Pill) */
     .chat-composer {
-        padding: 12px 18px;
+        padding: 10px 14px;
         border-top: 1px solid var(--border-color);
         background: var(--bg-card);
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
+    .composer-pill-wrap {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--bg-input, var(--bg-elevated));
+        border: 1.5px solid var(--border-color);
+        border-radius: 9999px;
+        padding: 4px 6px 4px 16px;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .composer-pill-wrap:focus-within {
+        border-color: #6366F1;
+        background: var(--bg-card);
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
     }
 
     .composer-input {
         flex: 1;
-        padding: 11px 16px;
-        font-size: 0.92rem;
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-full);
+        border: none !important;
+        background: transparent !important;
         outline: none;
-        background: var(--bg-input);
+        font-size: 0.94rem;
+        padding: 7px 0;
         color: var(--text-main);
-        transition: var(--transition);
-    }
-    .composer-input:focus {
-        border-color: var(--border-focus);
-        background: var(--bg-card);
-        box-shadow: 0 0 0 3px rgba(81, 69, 205, 0.18);
+        min-width: 0;
+        box-shadow: none !important;
     }
 
     .composer-send-btn {
-        background: var(--primary-action);
-        color: var(--primary-action-text);
+        background: linear-gradient(135deg, #6366F1, #4F46E5);
+        color: #FFFFFF;
         border: none;
-        border-radius: 50%;
-        width: 42px;
-        height: 42px;
-        display: flex;
+        border-radius: 9999px;
+        height: 36px;
+        padding: 0 16px;
+        display: inline-flex;
         align-items: center;
         justify-content: center;
+        gap: 6px;
+        font-weight: 700;
+        font-size: 0.84rem;
         cursor: pointer;
-        transition: var(--transition);
+        transition: transform 0.1s ease, opacity 0.15s ease;
         flex-shrink: 0;
     }
     .composer-send-btn:hover {
-        background: var(--primary-action-hover);
-        transform: scale(1.04);
+        transform: scale(1.03);
     }
-    .composer-send-btn:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
+    .composer-send-btn:active {
+        transform: scale(0.97);
+    }
+
+    /* Skeleton loader while fetching first uncached chat */
+    .chat-loading-shimmer {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 20px 8px;
+    }
+    .chat-skel-bubble {
+        height: 38px;
+        border-radius: 18px;
+        background: var(--bg-hover);
+        opacity: 0.7;
     }
 
     /* Empty states */
@@ -433,19 +572,54 @@
         color: var(--text-secondary);
     }
 
+    /* Mobile Instagram DM Layout */
     @media (max-width: 768px) {
+        .msg-actions {
+            opacity: 0.85;
+            visibility: visible;
+        }
+        .chat-shell-wrap {
+            margin: -8px -10px 0;
+        }
         .chat-layout {
             grid-template-columns: 1fr;
-            height: calc(100vh - 120px);
+            height: calc(100dvh - 122px);
+            min-height: 420px;
+            max-height: none;
+            border-radius: 0;
+            border-left: none;
+            border-right: none;
+            margin-bottom: 0;
         }
-        .chat-sidebar {
-            display: {% if active_partner %}none{% else %}flex{% endif %};
+        .chat-layout:not(.mobile-thread-open) .chat-sidebar {
+            display: flex;
         }
-        .chat-main {
-            display: {% if active_partner %}flex{% else %}none{% endif %};
+        .chat-layout:not(.mobile-thread-open) .chat-main {
+            display: none;
+        }
+        .chat-layout.mobile-thread-open {
+            height: calc(100dvh - 64px);
+        }
+        .chat-layout.mobile-thread-open .chat-sidebar {
+            display: none;
+        }
+        .chat-layout.mobile-thread-open .chat-main {
+            display: flex;
         }
         .mobile-back-btn {
             display: inline-flex !important;
+        }
+        .msg-row {
+            max-width: 84%;
+        }
+        .composer-input {
+            font-size: 16px;
+        }
+        body.chat-mobile-thread-open .mobile-bottom-nav {
+            display: none !important;
+        }
+        body.chat-mobile-thread-open .main-wrapper-pw {
+            padding-bottom: 0 !important;
         }
     }
     @media (min-width: 769px) {
@@ -457,35 +631,44 @@
 {% endblock %}
 
 {% block content %}
-<div style="max-width: 1000px; margin: 0 auto;">
-    <div class="chat-layout">
+<div class="chat-shell-wrap">
+    <div class="chat-layout {% if active_partner %}mobile-thread-open{% endif %}" id="chatLayout">
         <!-- Sidebar: Conversations -->
         <div class="chat-sidebar">
             <div class="chat-sidebar-header">
                 <h2 class="chat-sidebar-title">
-                    <i data-lucide="message-circle" style="width: 20px; height: 20px; color: var(--primary-blue);"></i>
+                    <i data-lucide="message-circle" style="width: 20px; height: 20px; color: #6366F1;"></i>
                     <span>Messages</span>
                 </h2>
-                <a href="{{ url_for('connections.connections_list') }}" title="View Connections" style="color: var(--text-secondary); font-size: 0.8rem; text-decoration: none;">
+                <a href="{{ url_for('connections.connections_list') }}" class="chat-conn-link" title="View Connections">
                     Connections
                 </a>
             </div>
 
             {% if conversations %}
                 <div class="chat-search-wrap">
+                    <i data-lucide="search" class="chat-search-icon"></i>
                     <input type="text" id="contactSearchInput" class="chat-search-input" placeholder="Search connections...">
                 </div>
 
                 <div class="chat-contacts-list" id="contactsList">
                     {% for item in conversations %}
                         {% set partner = item.partner %}
-                        <a href="{{ url_for('chat.conversation', partner_id=partner.id) }}" 
-                           class="contact-item {% if active_partner and active_partner.id|string == partner.id|string %}active{% endif %}"
+                        <a href="{{ url_for('chat.conversation', partner_id=partner.id) }}"
+                           class="contact-item {% if active_partner and active_partner.id|string == partner.id|string %}active{% endif %} {% if item.unread_count > 0 %}has-unread{% endif %}"
+                           data-partner-id="{{ partner.id }}"
+                           data-partner-name="{{ partner.name }}"
+                           data-partner-avatar="{{ partner.avatar_url }}"
+                           data-partner-branch="{{ partner.branch or '' }}"
+                           data-partner-college="{{ partner.college or '' }}"
                            data-name="{{ partner.name|lower }}">
-                            <img src="{{ partner.avatar_url }}" alt="avatar" class="contact-avatar">
+                            <div class="contact-avatar-wrap">
+                                <img src="{{ partner.avatar_url }}" alt="avatar" class="contact-avatar">
+                                <span class="contact-online-dot"></span>
+                            </div>
                             <div class="contact-info">
                                 <div class="contact-name">
-                                    <span>{{ partner.name }}</span>
+                                    <span style="overflow:hidden;text-overflow:ellipsis;">{{ partner.name }}</span>
                                     {% if item.unread_count > 0 %}
                                         <span class="unread-pill">{{ item.unread_count }}</span>
                                     {% endif %}
@@ -504,7 +687,7 @@
             {% else %}
                 <div style="padding: 32px 18px; text-align: center; color: var(--text-secondary); font-size: 0.9rem;">
                     <div style="font-size: 2rem; margin-bottom: 8px;">🤝</div>
-                    <div style="font-weight: 600; color: var(--primary-navy); margin-bottom: 4px;">No connections yet</div>
+                    <div style="font-weight: 700; color: var(--text-main); margin-bottom: 4px;">No connections yet</div>
                     <p style="font-size: 0.82rem; margin-bottom: 14px;">Connect with other students on campus to message them.</p>
                     <a href="{{ url_for('discover.discover') }}" class="btn btn-primary btn-sm">Find Students</a>
                 </div>
@@ -512,31 +695,29 @@
         </div>
 
         <!-- Main Chat Area -->
-        <div class="chat-main">
+        <div class="chat-main" id="chatMainPanel">
             {% if active_partner %}
                 <!-- Header -->
                 <div class="chat-header">
                     <div class="chat-header-user">
-                        <a href="{{ url_for('chat.chat_inbox') }}" class="mobile-back-btn btn btn-secondary btn-sm" style="padding: 6px 10px; margin-right: 4px;">
-                            <i data-lucide="arrow-left" style="width: 16px; height: 16px;"></i>
+                        <a href="{{ url_for('chat.chat_inbox') }}" id="mobileChatBackBtn" class="mobile-back-btn btn btn-secondary btn-sm" style="padding: 7px 10px; border-radius: 50%;" aria-label="Back to messages">
+                            <i data-lucide="arrow-left" style="width: 17px; height: 17px;"></i>
                         </a>
-                        <img src="{{ active_partner.avatar_url }}" alt="avatar" style="width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border-color);">
-                        <div>
-                            <div style="font-weight: 700; font-size: 0.98rem; color: var(--primary-navy);">
-                                {{ active_partner.name }}
-                            </div>
-                            <div style="font-size: 0.78rem; color: var(--text-secondary);">
-                                {{ active_partner.branch }} • {{ active_partner.college }}
+                        <img id="activeHeaderAvatar" src="{{ active_partner.avatar_url }}" alt="avatar" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--border-color); flex-shrink: 0;">
+                        <div class="chat-header-meta">
+                            <div class="chat-header-name" id="activeHeaderName">{{ active_partner.name }}</div>
+                            <div class="chat-header-sub" id="activeHeaderSub">
+                                {{ active_partner.branch }}{% if active_partner.branch and active_partner.college %} • {% endif %}{{ active_partner.college }}
                             </div>
                         </div>
                     </div>
 
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <a href="{{ url_for('profile.view_user_profile', user_id=active_partner.id) }}" class="btn btn-secondary btn-sm" style="font-size: 0.8rem; padding: 6px 10px;">
+                    <div class="chat-header-actions">
+                        <a id="activeHeaderProfileBtn" href="{{ url_for('profile.view_user_profile', user_id=active_partner.id) }}" class="btn btn-secondary btn-sm" style="font-size: 0.78rem; padding: 6px 11px; border-radius: 9999px;">
                             Profile
                         </a>
-                        <a href="{{ url_for('connections.connections_list') }}" class="btn btn-primary btn-sm" style="font-size: 0.8rem; padding: 6px 12px; display: flex; align-items: center; gap: 4px;">
-                            <i data-lucide="calendar" style="width: 14px; height: 14px;"></i>
+                        <a href="{{ url_for('connections.connections_list') }}" class="btn btn-primary btn-sm" style="font-size: 0.78rem; padding: 6px 12px; border-radius: 9999px; display: inline-flex; align-items: center; gap: 4px;">
+                            <i data-lucide="calendar" style="width: 13px; height: 13px;"></i>
                             <span>Schedule</span>
                         </a>
                     </div>
@@ -544,9 +725,9 @@
 
                 <!-- Messages Stream -->
                 <div class="chat-messages-container" id="chatMessages">
-                    <div style="text-align: center; padding: 18px 0; color: var(--text-muted); font-size: 0.82rem;">
-                        <img src="{{ active_partner.avatar_url }}" alt="avatar" style="width: 52px; height: 52px; border-radius: 50%; margin-bottom: 8px; border: 2px solid #E2E8F0;">
-                        <div style="font-weight: 700; color: var(--primary-navy); font-size: 0.95rem;">{{ active_partner.name }}</div>
+                    <div class="chat-intro-card" id="chatIntroCard">
+                        <img id="chatIntroAvatar" src="{{ active_partner.avatar_url }}" alt="avatar" class="chat-intro-avatar">
+                        <div id="chatIntroName" style="font-weight: 700; color: var(--text-main); font-size: 0.96rem;">{{ active_partner.name }}</div>
                         <div>You are connected on Skill Rock. Send a message to get started!</div>
                     </div>
 
@@ -584,22 +765,25 @@
 
                 <!-- Message Composer -->
                 <form id="chatForm" class="chat-composer" autocomplete="off">
-                    <input type="text" id="chatInput" class="composer-input" placeholder="Message {{ active_partner.name.split()[0] }}..." required autofocus>
-                    <button type="submit" id="sendBtn" class="composer-send-btn" title="Send Message">
-                        <i data-lucide="send" style="width: 18px; height: 18px; margin-left: 2px;"></i>
-                    </button>
+                    <div class="composer-pill-wrap">
+                        <input type="text" id="chatInput" class="composer-input" placeholder="Message {{ active_partner.name.split()[0] }}..." required autofocus>
+                        <button type="submit" id="sendBtn" class="composer-send-btn" title="Send Message">
+                            <span class="send-btn-label">Send</span>
+                            <i data-lucide="send" style="width: 15px; height: 15px;"></i>
+                        </button>
+                    </div>
                 </form>
             {% else %}
                 <div class="chat-empty-panel">
-                    <div style="width: 72px; height: 72px; border-radius: 50%; background: #EFF6FF; display: flex; align-items: center; justify-content: center; margin-bottom: 16px;">
-                        <i data-lucide="message-circle" style="width: 36px; height: 36px; color: var(--primary-blue);"></i>
+                    <div style="width: 72px; height: 72px; border-radius: 50%; background: rgba(99,102,241,0.12); display: flex; align-items: center; justify-content: center; margin-bottom: 16px;">
+                        <i data-lucide="message-circle" style="width: 36px; height: 36px; color: #6366F1;"></i>
                     </div>
-                    <h3 style="font-size: 1.25rem; margin-bottom: 6px;">Your Messages</h3>
+                    <h3 style="font-size: 1.25rem; margin-bottom: 6px; color: var(--text-main);">Your Messages</h3>
                     <p style="font-size: 0.9rem; max-width: 320px; margin-bottom: 20px;">
                         Send direct messages and coordinate skill swaps with your connection members.
                     </p>
                     <a href="{{ url_for('discover.discover') }}" class="btn btn-primary btn-sm">
-                        Find & Follow Students
+                        Find &amp; Follow Students
                     </a>
                 </div>
             {% endif %}
@@ -609,206 +793,122 @@
 {% endblock %}
 
 {% block scripts %}
-{% if active_partner %}
 <script>
 document.addEventListener("DOMContentLoaded", () => {
+    const chatLayout = document.getElementById("chatLayout");
     const messagesContainer = document.getElementById("chatMessages");
     const chatForm = document.getElementById("chatForm");
     const chatInput = document.getElementById("chatInput");
-    const sendBtn = document.getElementById("sendBtn");
-    const partnerId = "{{ active_partner.id }}";
-    const currentUserId = "{{ current_user.id }}";
-    const partnerAvatarUrl = "{{ active_partner.avatar_url }}";
+    const contactsList = document.getElementById("contactsList");
+    const mobileBackBtn = document.getElementById("mobileChatBackBtn");
 
-    // Format any ISO or UTC date string into the user's exact device local time
+    let activePartnerId = "{{ active_partner.id if active_partner else '' }}";
+    let activePartnerAvatar = "{{ active_partner.avatar_url if active_partner else '' }}";
+    let activePartnerName = {{ (active_partner.name if active_partner else '') | tojson }};
+    const currentUserId = "{{ current_user.id }}";
+
+    // Sync body class for full-screen mobile chat thread
+    const syncMobileBodyState = () => {
+        if (chatLayout && chatLayout.classList.contains("mobile-thread-open") && activePartnerId) {
+            document.body.classList.add("chat-mobile-thread-open");
+        } else {
+            document.body.classList.remove("chat-mobile-thread-open");
+        }
+    };
+    syncMobileBodyState();
+
+    const escapeHtml = (str) => {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    };
+
     const formatLocalTime = (timestamp) => {
         if (!timestamp) {
             return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
         }
         let cleanTime = String(timestamp).trim();
-        // If string lacks timezone information, treat as UTC
         if (!cleanTime.endsWith('Z') && !cleanTime.includes('+') && !cleanTime.includes('T')) {
             cleanTime = cleanTime.replace(' ', 'T') + 'Z';
         } else if (!cleanTime.endsWith('Z') && !cleanTime.includes('+') && cleanTime.includes('T')) {
             cleanTime = cleanTime + 'Z';
         }
         let d = new Date(cleanTime);
-        if (isNaN(d.getTime())) {
-            d = new Date(timestamp);
-        }
+        if (isNaN(d.getTime())) d = new Date(timestamp);
         if (isNaN(d.getTime())) {
             return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
         }
         return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
     };
 
-    // Format all initially rendered timestamps into user's exact local time
-    document.querySelectorAll(".msg-time-display").forEach(el => {
-        const raw = el.getAttribute("data-timestamp");
-        if (raw) {
-            el.textContent = formatLocalTime(raw);
-        }
-    });
-
-    // Auto scroll to bottom
-    const scrollToBottom = (smooth = true) => {
-        if (messagesContainer) {
-            if (smooth) {
-                messagesContainer.scrollTo({
-                    top: messagesContainer.scrollHeight,
-                    behavior: "smooth"
-                });
-            } else {
-                messagesContainer.scrollTop = messagesContainer.scrollHeight;
-            }
+    const scrollToBottom = (smooth = false) => {
+        if (!messagesContainer) return;
+        if (smooth) {
+            messagesContainer.scrollTo({ top: messagesContainer.scrollHeight, behavior: "smooth" });
+        } else {
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
         }
     };
-    scrollToBottom(false);
 
-    // Set of rendered message IDs
+    // Format initial SSR timestamps and seed cache for active conversation
     const renderedMsgIds = new Set();
-    document.querySelectorAll(".msg-row[data-msg-id]").forEach(el => {
-        const id = el.getAttribute("data-msg-id");
-        if (id) renderedMsgIds.add(String(id));
-    });
+    const conversationCache = {};
 
-    // Helper: Update snippet in left sidebar
-    const updateContactSnippet = (lastText, isFromMe) => {
-        const activeItem = document.querySelector(`.contact-item[href*="${partnerId}"]`);
-        if (activeItem) {
-            const snippet = activeItem.querySelector(".contact-snippet");
-            if (snippet && lastText) {
-                snippet.textContent = (isFromMe ? "You: " : "") + lastText;
-            }
-            const unreadBadge = activeItem.querySelector(".unread-pill");
-            if (unreadBadge) {
-                unreadBadge.remove();
-            }
-        }
-    };
-
-    // Global: Edit Message Function
-    window.startEditMessage = (msgId) => {
-        const row = document.querySelector(`.msg-row[data-msg-id="${msgId}"]`);
-        if (!row) return;
-        const bubble = row.querySelector(".msg-bubble");
-        const textSpan = bubble.querySelector(".bubble-text");
-        const currentText = textSpan ? textSpan.textContent.trim() : bubble.textContent.trim();
-
-        if (bubble.querySelector(".inline-edit-box")) return;
-
-        const originalHTML = bubble.innerHTML;
-        bubble.innerHTML = `
-            <div class="inline-edit-box">
-                <input type="text" class="inline-edit-input" value="${currentText.replace(/"/g, '&quot;')}" maxlength="1000">
-                <button type="button" class="inline-edit-btn save-btn">Save</button>
-                <button type="button" class="inline-edit-cancel cancel-btn">✕</button>
-            </div>
-        `;
-
-        const input = bubble.querySelector(".inline-edit-input");
-        const saveBtn = bubble.querySelector(".save-btn");
-        const cancelBtn = bubble.querySelector(".cancel-btn");
-
-        input.focus();
-        input.select();
-
-        const doSave = async () => {
-            const newText = input.value.trim();
-            if (!newText || newText === currentText) {
-                bubble.innerHTML = originalHTML;
-                return;
-            }
-
-            saveBtn.disabled = true;
-            saveBtn.textContent = "...";
-
-            try {
-                const res = await fetch(`/api/chat/messages/${msgId}/edit`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ text: newText })
-                });
-                const data = await res.json();
-                if (data.success && data.message) {
-                    bubble.innerHTML = `<span class="bubble-text">${data.message.text}</span> <span class="edited-badge">(edited)</span>`;
-                    updateContactSnippet(data.message.text, true);
-                } else {
-                    alert(data.error || "Failed to edit message.");
-                    bubble.innerHTML = originalHTML;
-                }
-            } catch (err) {
-                console.error("Edit message error:", err);
-                bubble.innerHTML = originalHTML;
-            }
-        };
-
-        saveBtn.addEventListener("click", doSave);
-        cancelBtn.addEventListener("click", () => {
-            bubble.innerHTML = originalHTML;
-        });
-
-        input.addEventListener("keydown", (e) => {
-            if (e.key === "Enter") {
-                e.preventDefault();
-                doSave();
-            } else if (e.key === "Escape") {
-                bubble.innerHTML = originalHTML;
-            }
-        });
-    };
-
-    // Global: Delete / Unsend Message Function
-    window.deleteMessage = async (msgId) => {
-        if (!confirm("Unsend this message? It will be permanently removed for everyone.")) {
-            return;
-        }
-
-        const row = document.querySelector(`.msg-row[data-msg-id="${msgId}"]`);
-        if (row) {
-            row.style.transition = "all 0.25s ease";
-            row.style.opacity = "0.4";
-            row.style.transform = "scale(0.95)";
-        }
-
-        try {
-            const res = await fetch(`/api/chat/messages/${msgId}/delete`, {
-                method: "POST"
+    const snapshotInitialConversation = () => {
+        if (!activePartnerId || !messagesContainer) return;
+        const msgs = [];
+        messagesContainer.querySelectorAll(".msg-row[data-msg-id]").forEach(el => {
+            const id = el.getAttribute("data-msg-id");
+            if (id) renderedMsgIds.add(String(id));
+            const timeEl = el.querySelector(".msg-time-display");
+            const rawTs = timeEl ? timeEl.getAttribute("data-timestamp") : "";
+            if (timeEl && rawTs) timeEl.textContent = formatLocalTime(rawTs);
+            const textEl = el.querySelector(".bubble-text");
+            msgs.push({
+                id: id,
+                sender_id: el.classList.contains("me") ? currentUserId : activePartnerId,
+                text: textEl ? textEl.textContent : "",
+                is_edited: Boolean(el.querySelector(".edited-badge")),
+                created_at: rawTs,
+                timestamp: rawTs
             });
-            const data = await res.json();
-            if (data.success) {
-                if (row) {
-                    row.style.opacity = "0";
-                    setTimeout(() => {
-                        row.remove();
-                        renderedMsgIds.delete(String(msgId));
-                    }, 200);
-                }
-            } else {
-                alert(data.error || "Could not unsend message.");
-                if (row) {
-                    row.style.opacity = "1";
-                    row.style.transform = "none";
-                }
-            }
-        } catch (err) {
-            console.error("Delete message error:", err);
-            if (row) {
-                row.style.opacity = "1";
-                row.style.transform = "none";
-            }
+        });
+        conversationCache[activePartnerId] = {
+            partner: {
+                id: activePartnerId,
+                name: activePartnerName,
+                avatar_url: activePartnerAvatar
+            },
+            messages: msgs
+        };
+        scrollToBottom(false);
+    };
+    snapshotInitialConversation();
+
+    const updateContactSnippet = (pid, lastText, isFromMe, bumpToTop = false) => {
+        const targetPid = pid || activePartnerId;
+        const item = document.querySelector(`.contact-item[data-partner-id="${targetPid}"]`);
+        if (!item) return;
+        const snippet = item.querySelector(".contact-snippet");
+        if (snippet && lastText) {
+            snippet.textContent = (isFromMe ? "You: " : "") + lastText;
+        }
+        const unreadBadge = item.querySelector(".unread-pill");
+        if (unreadBadge) unreadBadge.remove();
+        item.classList.remove("has-unread");
+        if (bumpToTop && contactsList && item.parentElement === contactsList && contactsList.firstElementChild !== item) {
+            contactsList.prepend(item);
         }
     };
 
-    // Helper: Append a message to the stream
-    const appendMessage = (msg, isLive = false) => {
-        const msgId = String(msg.id);
-        if (renderedMsgIds.has(msgId)) return;
-        renderedMsgIds.add(msgId);
-
+    const buildMsgRowElement = (msg, partnerAvatar, isLive = false, tempId = null) => {
+        const msgId = tempId || String(msg.id);
         const isMe = (String(msg.sender_id) === String(currentUserId));
         const row = document.createElement("div");
-        row.className = `msg-row ${isMe ? 'me' : 'them'} ${isLive ? 'new-msg' : ''}`;
+        row.className = `msg-row ${isMe ? 'me' : 'them'} ${isLive ? 'new-msg' : ''} ${tempId ? 'msg-sending' : ''}`;
         row.setAttribute("data-msg-id", msgId);
 
         const wrapper = document.createElement("div");
@@ -816,12 +916,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!isMe) {
             const avatar = document.createElement("img");
-            avatar.src = partnerAvatarUrl;
+            avatar.src = partnerAvatar || activePartnerAvatar;
             avatar.alt = "";
             avatar.className = "msg-avatar";
             wrapper.appendChild(avatar);
         } else {
-            // Instagram-Style action buttons for own messages
             const actions = document.createElement("div");
             actions.className = "msg-actions";
             actions.innerHTML = `
@@ -837,98 +936,400 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const bubble = document.createElement("div");
         bubble.className = "msg-bubble";
-        bubble.innerHTML = `<span class="bubble-text">${msg.text}</span>` + (msg.is_edited ? ` <span class="edited-badge">(edited)</span>` : '');
+        bubble.innerHTML = `<span class="bubble-text">${escapeHtml(msg.text)}</span>` + (msg.is_edited ? ` <span class="edited-badge">(edited)</span>` : '');
         wrapper.appendChild(bubble);
 
         const time = document.createElement("div");
         time.className = "msg-time msg-time-display";
-        const rawTime = msg.timestamp || msg.created_at;
-        time.setAttribute("data-timestamp", rawTime || "");
-        time.textContent = formatLocalTime(rawTime);
+        const rawTime = msg.timestamp || msg.created_at || "";
+        time.setAttribute("data-timestamp", rawTime);
+        time.textContent = tempId ? "Sending..." : formatLocalTime(rawTime);
 
         row.appendChild(wrapper);
         row.appendChild(time);
-        messagesContainer.appendChild(row);
-
-        if (window.lucide) {
-            window.lucide.createIcons({ root: row });
-        }
-
-        scrollToBottom(true);
-        updateContactSnippet(msg.text, isMe);
+        return row;
     };
 
-    // Form submission (Send Message)
-    if (chatForm) {
-        chatForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            const text = chatInput.value.trim();
-            if (!text) return;
+    const appendMessage = (msg, isLive = false) => {
+        if (!messagesContainer) return;
+        const msgId = String(msg.id);
+        if (renderedMsgIds.has(msgId)) return;
+        renderedMsgIds.add(msgId);
 
-            chatInput.value = "";
-            sendBtn.disabled = true;
+        const row = buildMsgRowElement(msg, activePartnerAvatar, isLive, null);
+        messagesContainer.appendChild(row);
+        if (window.lucide) window.lucide.createIcons({ root: row });
 
-            try {
-                const response = await fetch(`/api/chat/${partnerId}/messages`, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ text: text })
-                });
+        const isMe = (String(msg.sender_id) === String(currentUserId));
+        scrollToBottom(isLive);
+        updateContactSnippet(activePartnerId, msg.text, isMe, false);
+    };
 
-                const data = await response.json();
-                if (data.success && data.message) {
-                    appendMessage(data.message, true);
-                    setTimeout(pollMessages, 300);
-                } else if (data.error) {
-                    alert(data.error);
+    const renderConversationMessages = (pid, partnerMeta, msgs) => {
+        if (!messagesContainer || String(pid) !== String(activePartnerId)) return;
+        renderedMsgIds.clear();
+        const introCard = document.getElementById("chatIntroCard");
+        // Clear existing message rows (keep intro card)
+        messagesContainer.querySelectorAll(".msg-row, .chat-loading-shimmer").forEach(el => el.remove());
+
+        if (introCard) {
+            const iAvatar = document.getElementById("chatIntroAvatar");
+            const iName = document.getElementById("chatIntroName");
+            if (iAvatar && partnerMeta.avatar_url) iAvatar.src = partnerMeta.avatar_url;
+            if (iName && partnerMeta.name) iName.textContent = partnerMeta.name;
+        }
+
+        const frag = document.createDocumentFragment();
+        (msgs || []).forEach(m => {
+            const id = String(m.id);
+            renderedMsgIds.add(id);
+            frag.appendChild(buildMsgRowElement(m, partnerMeta.avatar_url || activePartnerAvatar, false, null));
+        });
+        messagesContainer.appendChild(frag);
+        if (window.lucide) window.lucide.createIcons({ root: messagesContainer });
+        scrollToBottom(false);
+
+        if (msgs && msgs.length > 0) {
+            const last = msgs[msgs.length - 1];
+            updateContactSnippet(pid, last.text, String(last.sender_id) === String(currentUserId), false);
+        } else {
+            updateContactSnippet(pid, null, false, false);
+        }
+    };
+
+    // Instant In-Place Conversation Switcher (0ms cached / single fast JSON call on first click)
+    const switchConversation = async (contactEl, pushHistory = true) => {
+        if (!contactEl || !messagesContainer) return false;
+        const pid = contactEl.getAttribute("data-partner-id");
+        const pName = contactEl.getAttribute("data-partner-name") || "Student";
+        const pAvatar = contactEl.getAttribute("data-partner-avatar") || "";
+        const pBranch = contactEl.getAttribute("data-partner-branch") || "";
+        const pCollege = contactEl.getAttribute("data-partner-college") || "";
+        if (!pid) return false;
+
+        activePartnerId = pid;
+        activePartnerName = pName;
+        activePartnerAvatar = pAvatar;
+
+        // 1. Update sidebar highlight & mobile layout immediately (0ms)
+        document.querySelectorAll(".contact-item").forEach(el => {
+            el.classList.toggle("active", el.getAttribute("data-partner-id") === pid);
+        });
+        contactEl.classList.remove("has-unread");
+        const pill = contactEl.querySelector(".unread-pill");
+        if (pill) pill.remove();
+
+        if (chatLayout) chatLayout.classList.add("mobile-thread-open");
+        syncMobileBodyState();
+
+        // 2. Update header & input placeholder immediately (0ms)
+        const hName = document.getElementById("activeHeaderName");
+        const hAvatar = document.getElementById("activeHeaderAvatar");
+        const hSub = document.getElementById("activeHeaderSub");
+        const hProf = document.getElementById("activeHeaderProfileBtn");
+        if (hName) hName.textContent = pName;
+        if (hAvatar && pAvatar) hAvatar.src = pAvatar;
+        if (hSub) hSub.textContent = [pBranch, pCollege].filter(Boolean).join(" • ");
+        if (hProf) hProf.href = `/profile/${pid}`;
+        if (chatInput) {
+            chatInput.placeholder = `Message ${pName.split(" ")[0]}...`;
+            if (window.innerWidth > 768) chatInput.focus();
+        }
+        if (pushHistory && window.history && window.history.pushState) {
+            window.history.pushState({ partnerId: pid }, "", `/chat/${pid}`);
+        }
+
+        // 3. Render cached messages instantaneously if available, else show sleek lightweight shimmer
+        const cached = conversationCache[pid];
+        if (cached) {
+            renderConversationMessages(pid, cached.partner, cached.messages);
+        } else {
+            renderedMsgIds.clear();
+            messagesContainer.querySelectorAll(".msg-row, .chat-loading-shimmer").forEach(el => el.remove());
+            const introCard = document.getElementById("chatIntroCard");
+            if (introCard) {
+                const iAvatar = document.getElementById("chatIntroAvatar");
+                const iName = document.getElementById("chatIntroName");
+                if (iAvatar && pAvatar) iAvatar.src = pAvatar;
+                if (iName) iName.textContent = pName;
+            }
+            const skel = document.createElement("div");
+            skel.className = "chat-loading-shimmer";
+            skel.innerHTML = `
+                <div class="chat-skel-bubble" style="width:46%; align-self:flex-start;"></div>
+                <div class="chat-skel-bubble" style="width:58%; align-self:flex-end;"></div>
+                <div class="chat-skel-bubble" style="width:38%; align-self:flex-start;"></div>
+            `;
+            messagesContainer.appendChild(skel);
+        }
+
+        // 4. Fetch latest server state silently
+        try {
+            const res = await fetch(`/api/chat/${pid}/messages?_=${Date.now()}`, { cache: "no-store" });
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.success) {
+                    conversationCache[pid] = { partner: data.partner, messages: data.messages || [] };
+                    if (String(activePartnerId) === String(pid)) {
+                        renderConversationMessages(pid, data.partner, data.messages || []);
+                    }
                 }
-            } catch (err) {
-                console.error("Failed to send message:", err);
-            } finally {
-                sendBtn.disabled = false;
-                chatInput.focus();
+            }
+        } catch (err) {
+            console.warn("Conversation fetch warning:", err);
+        }
+        return true;
+    };
+
+    // Intercept contact clicks in-place (capture/bubble before SkillRockRouter!)
+    if (contactsList && messagesContainer) {
+        contactsList.addEventListener("click", (e) => {
+            const item = e.target.closest(".contact-item[data-partner-id]");
+            if (!item) return;
+            if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            switchConversation(item, true);
+        });
+    }
+
+    // Instant Mobile Back Button (0ms, zero page reload)
+    if (mobileBackBtn && chatLayout) {
+        mobileBackBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            chatLayout.classList.remove("mobile-thread-open");
+            syncMobileBodyState();
+            if (window.history && window.history.pushState) {
+                window.history.pushState({}, "", "/chat");
             }
         });
     }
 
-    // Dynamic real-time polling (every 1 second)
-    let isPolling = false;
-    const pollMessages = async () => {
-        if (isPolling) return;
-        isPolling = true;
+    window.addEventListener("popstate", (e) => {
+        const st = e.state || {};
+        if (st.partnerId) {
+            const item = document.querySelector(`.contact-item[data-partner-id="${st.partnerId}"]`);
+            if (item) switchConversation(item, false);
+        } else if (window.location.pathname === "/chat" || window.location.pathname === "/messages") {
+            if (chatLayout) chatLayout.classList.remove("mobile-thread-open");
+            syncMobileBodyState();
+        }
+    });
+
+    // Background-prefetch top 5 conversations after 300ms so switching is 0ms instant!
+    setTimeout(() => {
+        const items = Array.from(document.querySelectorAll(".contact-item[data-partner-id]")).slice(0, 6);
+        items.forEach((el, idx) => {
+            const pid = el.getAttribute("data-partner-id");
+            if (!pid || conversationCache[pid]) return;
+            setTimeout(() => {
+                fetch(`/api/chat/${pid}/messages?mark_read=0&_=${Date.now()}`, { cache: "no-store" })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => {
+                        if (data && data.success) {
+                            conversationCache[pid] = { partner: data.partner, messages: data.messages || [] };
+                        }
+                    })
+                    .catch(() => {});
+            }, idx * 120);
+        });
+    }, 300);
+
+    // Edit Message
+    window.startEditMessage = (msgId) => {
+        const row = document.querySelector(`.msg-row[data-msg-id="${msgId}"]`);
+        if (!row) return;
+        const bubble = row.querySelector(".msg-bubble");
+        const textSpan = bubble.querySelector(".bubble-text");
+        const currentText = textSpan ? textSpan.textContent.trim() : bubble.textContent.trim();
+        if (bubble.querySelector(".inline-edit-box")) return;
+
+        const originalHTML = bubble.innerHTML;
+        bubble.innerHTML = `
+            <div class="inline-edit-box">
+                <input type="text" class="inline-edit-input" value="${escapeHtml(currentText)}" maxlength="1000">
+                <button type="button" class="inline-edit-btn save-btn">Save</button>
+                <button type="button" class="inline-edit-cancel cancel-btn">✕</button>
+            </div>
+        `;
+
+        const input = bubble.querySelector(".inline-edit-input");
+        const saveBtn = bubble.querySelector(".save-btn");
+        const cancelBtn = bubble.querySelector(".cancel-btn");
+        input.focus();
+        input.select();
+
+        const doSave = async () => {
+            const newText = input.value.trim();
+            if (!newText || newText === currentText) {
+                bubble.innerHTML = originalHTML;
+                return;
+            }
+            saveBtn.disabled = true;
+            saveBtn.textContent = "...";
+            try {
+                const res = await fetch(`/api/chat/messages/${msgId}/edit`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: newText })
+                });
+                const data = await res.json();
+                if (data.success && data.message) {
+                    bubble.innerHTML = `<span class="bubble-text">${escapeHtml(data.message.text)}</span> <span class="edited-badge">(edited)</span>`;
+                    updateContactSnippet(activePartnerId, data.message.text, true, false);
+                } else {
+                    alert(data.error || "Failed to edit message.");
+                    bubble.innerHTML = originalHTML;
+                }
+            } catch (err) {
+                bubble.innerHTML = originalHTML;
+            }
+        };
+
+        saveBtn.addEventListener("click", doSave);
+        cancelBtn.addEventListener("click", () => { bubble.innerHTML = originalHTML; });
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); doSave(); }
+            else if (e.key === "Escape") { bubble.innerHTML = originalHTML; }
+        });
+    };
+
+    // Unsend / Delete Message
+    window.deleteMessage = async (msgId) => {
+        if (!confirm("Unsend this message? It will be permanently removed for everyone.")) return;
+        const row = document.querySelector(`.msg-row[data-msg-id="${msgId}"]`);
+        if (row) {
+            row.style.transition = "all 0.2s ease";
+            row.style.opacity = "0.4";
+            row.style.transform = "scale(0.95)";
+        }
+        try {
+            const res = await fetch(`/api/chat/messages/${msgId}/delete`, { method: "POST" });
+            const data = await res.json();
+            if (data.success && row) {
+                row.style.opacity = "0";
+                setTimeout(() => {
+                    row.remove();
+                    renderedMsgIds.delete(String(msgId));
+                }, 180);
+            } else if (row) {
+                row.style.opacity = "1";
+                row.style.transform = "none";
+            }
+        } catch (err) {
+            if (row) { row.style.opacity = "1"; row.style.transform = "none"; }
+        }
+    };
+
+    // Instagram-Style Optimistic Send (0ms instant bubble + background persistence)
+    const sendOptimisticMessage = async (text, targetPid, existingTempRow = null) => {
+        const tempId = existingTempRow ? existingTempRow.getAttribute("data-msg-id") : ("tmp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7));
+        let row = existingTempRow;
+        if (!row && messagesContainer && String(targetPid) === String(activePartnerId)) {
+            row = buildMsgRowElement({
+                id: tempId,
+                sender_id: currentUserId,
+                text: text,
+                is_edited: false
+            }, activePartnerAvatar, true, tempId);
+            renderedMsgIds.add(tempId);
+            messagesContainer.appendChild(row);
+            if (window.lucide) window.lucide.createIcons({ root: row });
+            scrollToBottom(true);
+        }
+        updateContactSnippet(targetPid, text, true, true);
 
         try {
-            const timestamp = Date.now();
-            const response = await fetch(`/api/chat/${partnerId}/messages?_=${timestamp}`, {
-                cache: "no-store",
-                headers: {
-                    "Cache-Control": "no-cache, no-store, must-revalidate",
-                    "Pragma": "no-cache"
-                }
+            const response = await fetch(`/api/chat/${targetPid}/messages`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: text })
             });
+            const data = await response.json();
+            if (data && data.success && data.message) {
+                const realMsg = data.message;
+                const realId = String(realMsg.id);
+                renderedMsgIds.delete(tempId);
+                renderedMsgIds.add(realId);
 
-            if (response.ok) {
+                if (row && row.isConnected) {
+                    row.classList.remove("msg-sending", "msg-failed");
+                    row.setAttribute("data-msg-id", realId);
+                    const editBtn = row.querySelector(".edit-btn");
+                    const delBtn = row.querySelector(".delete-btn");
+                    if (editBtn) editBtn.setAttribute("onclick", `startEditMessage('${realId}')`);
+                    if (delBtn) delBtn.setAttribute("onclick", `deleteMessage('${realId}')`);
+                    const timeEl = row.querySelector(".msg-time-display");
+                    const rawTs = realMsg.timestamp || realMsg.created_at || "";
+                    if (timeEl) {
+                        timeEl.setAttribute("data-timestamp", rawTs);
+                        timeEl.textContent = formatLocalTime(rawTs);
+                    }
+                }
+                if (conversationCache[targetPid]) {
+                    conversationCache[targetPid].messages.push(realMsg);
+                }
+            } else {
+                throw new Error((data && data.error) || "Failed to send");
+            }
+        } catch (err) {
+            if (row && row.isConnected) {
+                row.classList.remove("msg-sending");
+                row.classList.add("msg-failed");
+                const timeEl = row.querySelector(".msg-time-display");
+                if (timeEl) {
+                    timeEl.innerHTML = `<span style="color:#EF4444;font-weight:700;cursor:pointer;">Failed • Tap to retry</span>`;
+                    timeEl.onclick = () => {
+                        row.classList.remove("msg-failed");
+                        row.classList.add("msg-sending");
+                        timeEl.textContent = "Retrying...";
+                        timeEl.onclick = null;
+                        sendOptimisticMessage(text, targetPid, row);
+                    };
+                }
+            }
+        }
+    };
+
+    if (chatForm) {
+        chatForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            if (!activePartnerId || !chatInput) return;
+            const text = chatInput.value.trim();
+            if (!text) return;
+
+            chatInput.value = "";
+            chatInput.focus();
+            sendOptimisticMessage(text, activePartnerId);
+        });
+    }
+
+    // Real-time background polling (active thread only)
+    let isPolling = false;
+    const pollMessages = async () => {
+        if (isPolling || !activePartnerId || !messagesContainer) return;
+        const targetPid = activePartnerId;
+        isPolling = true;
+        try {
+            const response = await fetch(`/api/chat/${targetPid}/messages?_=${Date.now()}`, {
+                cache: "no-store"
+            });
+            if (response.ok && String(targetPid) === String(activePartnerId)) {
                 const data = await response.json();
                 if (data.success && Array.isArray(data.messages)) {
+                    conversationCache[targetPid] = { partner: data.partner, messages: data.messages };
                     const serverIds = new Set(data.messages.map(m => String(m.id)));
 
-                    // 1. Dynamic Deletions: Remove messages that were unsent/deleted on server
+                    // Remove unsent/deleted server messages (never remove in-flight optimistic tmp- bubbles)
                     document.querySelectorAll(".msg-row[data-msg-id]").forEach(el => {
                         const id = el.getAttribute("data-msg-id");
-                        if (id && !serverIds.has(id)) {
-                            el.style.transition = "all 0.25s ease";
-                            el.style.opacity = "0";
-                            el.style.transform = "scale(0.95)";
-                            setTimeout(() => {
-                                el.remove();
-                                renderedMsgIds.delete(id);
-                            }, 250);
+                        if (id && !id.startsWith("tmp-") && !serverIds.has(id)) {
+                            el.remove();
+                            renderedMsgIds.delete(id);
                         }
                     });
 
-                    // 2. Dynamic Additions & Edits
                     let hasNew = false;
                     data.messages.forEach(msg => {
                         const id = String(msg.id);
@@ -936,7 +1337,6 @@ document.addEventListener("DOMContentLoaded", () => {
                             appendMessage(msg, true);
                             hasNew = true;
                         } else {
-                            // Check if message was edited
                             const existingRow = document.querySelector(`.msg-row[data-msg-id="${id}"]`);
                             if (existingRow) {
                                 const textSpan = existingRow.querySelector(".bubble-text");
@@ -954,35 +1354,30 @@ document.addEventListener("DOMContentLoaded", () => {
                         }
                     });
 
-                    if (hasNew) {
-                        scrollToBottom(true);
-                    }
+                    if (hasNew) scrollToBottom(true);
                 }
             }
         } catch (err) {
-            console.error("Chat real-time polling error:", err);
+            console.warn("Chat polling notice:", err);
         } finally {
             isPolling = false;
         }
     };
 
-    // Adaptive polling: pause when tab is hidden, poll smoothly at 2000ms when active
     const pollInterval = setInterval(() => {
-        if (document.hidden) return;
+        if (document.hidden || !activePartnerId) return;
         pollMessages();
-    }, 2000);
+    }, 2500);
 
     const onChatVisibilityChange = () => {
-        if (!document.hidden) {
-            pollMessages();
-        }
+        if (!document.hidden && activePartnerId) pollMessages();
     };
     document.addEventListener("visibilitychange", onChatVisibilityChange);
 
-    // Cleanup polling when navigating away via Pjax or closing tab
     const cleanupChatPolling = () => {
         clearInterval(pollInterval);
         document.removeEventListener("visibilitychange", onChatVisibilityChange);
+        document.body.classList.remove("chat-mobile-thread-open");
     };
     window.addEventListener("beforeunload", cleanupChatPolling, { once: true });
     window.addEventListener("skillrock:before-navigate", cleanupChatPolling, { once: true });
@@ -1000,5 +1395,4 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 </script>
-{% endif %}
 {% endblock %}
