@@ -106,9 +106,9 @@ class AcademicSubject:
         name = name.strip() if name else ""
         if not name:
             return None
-        year = str(year).strip()
-        if year not in ["1", "2", "3", "4"]:
-            year = "1"
+        year_raw = str(year or "").strip()
+        m_yr = re.search(r"([1-4])", year_raw)
+        year = m_yr.group(1) if m_yr else "1"
         try:
             semester = int(semester)
         except (ValueError, TypeError):
@@ -132,6 +132,11 @@ class AcademicSubject:
             code = f"{prefix}{year}0{semester}"
         else:
             code = code.strip().upper()
+
+        # Check if subject with same code already exists to avoid DuplicateKeyError
+        code_match = cls.find_all({"code": code})
+        if code_match:
+            return code_match[0]
 
         teacher_ids = [str(teacher_id)] if teacher_id else []
         subject = cls({
