@@ -422,6 +422,22 @@ def _grant_hod_access(db, email, branch, target_year, d_college, title, appointe
         existing.faculty_profile_completed = True
         existing.faculty_requested_post = "hod"
         existing.faculty_request_status = "approved"
+        existing.professional_profile = {
+            **dict(getattr(existing, "professional_profile", {}) or {}),
+            "designation": "hod",
+            "requested_designation": "",
+            "institution_name": d_college,
+            "department": branch,
+            "verification_status": "verified",
+            "verified_by": appointed_by or "director",
+            "verified_at": now,
+            "rejection_reason": "",
+        }
+        existing.institutional_profile = {
+            **dict(getattr(existing, "institutional_profile", {}) or {}),
+            "official_designation": title or "Head of Department",
+            "department": branch,
+        }
         existing.save()
     return existing
 
@@ -486,6 +502,11 @@ def director_hod_decision(user_id):
     elif decision == "reject":
         target.faculty_request_status = "rejected"
         target._data["is_hod"] = False
+        target.professional_profile = {
+            **dict(getattr(target, "professional_profile", {}) or {}),
+            "verification_status": "rejected",
+            "rejection_reason": "HOD request declined by College Director.",
+        }
         target.save()
         flash(f"Declined HOD request for {target.email}.", "info")
 
@@ -815,6 +836,17 @@ def hod_student_decision(user_id):
         student.hod_approval_status = "approved"
         student.hod_rejection_reason = ""
         student.hod_reviewed_at = datetime.now(timezone.utc)
+        student.professional_profile = {
+            **dict(getattr(student, "professional_profile", {}) or {}),
+            "designation": "student",
+            "requested_designation": "",
+            "institution_name": student.college,
+            "department": student.branch,
+            "verification_status": "verified",
+            "verified_by": getattr(current_user, "name", "") or getattr(current_user, "email", "HOD"),
+            "verified_at": student.hod_reviewed_at,
+            "rejection_reason": "",
+        }
         student.save()
         details = ", ".join(
             p for p in [
@@ -843,6 +875,11 @@ def hod_student_decision(user_id):
         student.hod_approval_status = "rejected"
         student.hod_rejection_reason = reason or "Academic details rejected by HOD."
         student.hod_reviewed_at = datetime.now(timezone.utc)
+        student.professional_profile = {
+            **dict(getattr(student, "professional_profile", {}) or {}),
+            "verification_status": "rejected",
+            "rejection_reason": student.hod_rejection_reason,
+        }
         student.save()
         msg = f"Declined {student.name or 'Student'}. They can still access regular SkillRock courses, but not college tests."
         if wants_json:
@@ -2478,6 +2515,23 @@ def hod_teacher_decision(user_id):
         target._data["assigned_year"] = target_year
         target.faculty_requested_post = "teacher"
         target.faculty_request_status = "approved"
+        target.professional_profile = {
+            **dict(getattr(target, "professional_profile", {}) or {}),
+            "designation": "teacher",
+            "requested_designation": "",
+            "institution_name": t_college,
+            "department": t_branch,
+            "verification_status": "verified",
+            "verified_by": getattr(current_user, "name", "") or getattr(current_user, "email", "HOD"),
+            "verified_at": datetime.now(timezone.utc),
+            "rejection_reason": "",
+        }
+        target.teacher_profile = {
+            **dict(getattr(target, "teacher_profile", {}) or {}),
+            "department": t_branch,
+            "faculty_position": title,
+            "teaching_years": ["1", "2", "3", "4"] if target_year == "all" else [str(target_year)],
+        }
         target.save()
 
         db = get_db()
@@ -2513,6 +2567,11 @@ def hod_teacher_decision(user_id):
     elif decision == "reject":
         target.faculty_request_status = "rejected"
         target._data["is_teacher"] = False
+        target.professional_profile = {
+            **dict(getattr(target, "professional_profile", {}) or {}),
+            "verification_status": "rejected",
+            "rejection_reason": "Teacher request declined by HOD.",
+        }
         target.save()
         flash(f"Declined Teacher request for {target.email}.", "info")
 

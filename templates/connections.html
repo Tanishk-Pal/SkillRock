@@ -19,9 +19,12 @@
                         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
                             <img src="{{ partner.avatar_url }}" alt="avatar" class="avatar-img" style="width: 44px; height: 44px;">
                             <div>
-                                <h3 style="margin-bottom: 2px;">{{ partner.name }}</h3>
+                                <h3 style="margin-bottom: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span>{{ partner.name }}</span>
+                                    <span style="font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(99,102,241,0.14); color: #818CF8;">{{ partner.designation_label }}</span>
+                                </h3>
                                 <div style="font-size: 0.8rem; color: var(--text-secondary);">
-                                    {{ partner.branch }} • {{ partner.college }}
+                                    {{ partner.academic_headline }}{% if partner.college %} • {{ partner.college }}{% endif %}
                                 </div>
                             </div>
                         </div>

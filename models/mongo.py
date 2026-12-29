@@ -494,6 +494,25 @@ def normalize_assigned_year(val, default=""):
     return None
 
 
+VALID_DESIGNATIONS = ("student", "teacher", "hod", "director", "principal", "admin")
+PRIVILEGED_DESIGNATIONS = ("teacher", "hod", "director", "principal", "admin")
+DESIGNATION_LABELS = {
+    "student": "Student",
+    "teacher": "Teacher / Faculty",
+    "hod": "HOD",
+    "director": "Director",
+    "principal": "Principal",
+    "admin": "Admin",
+}
+VERIFICATION_STATUSES = ("unverified", "pending", "verified", "rejected")
+
+
+def _slugify_institution(name):
+    import re as _re
+    cleaned = _re.sub(r"[^a-z0-9]+", "-", str(name or "").strip().lower()).strip("-")
+    return cleaned
+
+
 class User(UserMixin):
     collection_name = "users"
     query = _ModelQueryDescriptor()
@@ -532,6 +551,10 @@ class User(UserMixin):
         self.faculty_profile_completed = bool(self._data.get("faculty_profile_completed", False))
         self.faculty_requested_post = self._data.get("faculty_requested_post", "") or ""
         self.faculty_request_status = self._data.get("faculty_request_status", "not_submitted") or "not_submitted"
+        self.professional_profile = dict(self._data.get("professional_profile") or {})
+        self.student_profile = dict(self._data.get("student_profile") or {})
+        self.teacher_profile = dict(self._data.get("teacher_profile") or {})
+        self.institutional_profile = dict(self._data.get("institutional_profile") or {})
         self.bio = self._data.get("bio", "")
         self.avatar_seed = self._data.get("avatar_seed", "")
         try:
@@ -573,8 +596,22 @@ class User(UserMixin):
         return self.role == "hod" or bool(self._data.get("is_hod", False))
 
     @property
+    def is_principal(self):
+        inst_desig = str((getattr(self, "institutional_profile", {}) or {}).get("official_designation") or "").strip().lower()
+        prof_desig = str((getattr(self, "professional_profile", {}) or {}).get("designation") or "").strip().lower()
+        return (
+            self.role == "principal"
+            or bool(self._data.get("is_principal", False))
+            or (bool(self._data.get("is_director", False) or self.role == "director") and (inst_desig == "principal" or prof_desig == "principal"))
+        )
+
+    @property
     def is_director(self):
-        return self.role == "director" or bool(self._data.get("is_director", False))
+        return (
+            self.role in ("director", "principal")
+            or bool(self._data.get("is_director", False))
+            or bool(self._data.get("is_principal", False))
+        )
 
     @property
     def can_manage_courses(self):
@@ -601,8 +638,228 @@ class User(UserMixin):
         return ""
 
     @property
-    def can_manage_courses(self):
-        return self.is_admin or self.is_teacher or self.is_hod
+    def effective_designation(self):
+        """Authoritative verified designation derived from backend permissions (never trusts unverified form claims)."""
+        if self.is_admin:
+            return "admin"
+        if self.is_principal:
+            return "principal"
+        if self.is_director:
+            return "director"
+        if self.is_hod:
+            return "hod"
+        if self.is_teacher:
+            return "teacher"
+        return "student"
+
+    @property
+    def designation_label(self):
+        return DESIGNATION_LABELS.get(self.effective_designation, "Student")
+
+    @property
+    def requested_designation(self):
+        prof = getattr(self, "professional_profile", {}) or {}
+        req = str(prof.get("requested_designation") or self.faculty_requested_post or "").strip().lower()
+        if req in VALID_DESIGNATIONS and req != self.effective_designation:
+            return req
+        if self.director_approval_status in ("pending", "rejected") and not self.is_director:
+            return "principal" if str((getattr(self, "institutional_profile", {}) or {}).get("official_designation") or "").strip().lower() == "principal" else "director"
+        return ""
+
+    @property
+    def effective_verification_status(self):
+        """Canonical verification status ('verified' | 'pending' | 'rejected' | 'unverified')."""
+        desig = self.effective_designation
+        prof = getattr(self, "professional_profile", {}) or {}
+        prof_status = str(prof.get("verification_status") or "").strip().lower()
+        if desig == "admin":
+            return "verified"
+        if desig in ("director", "principal"):
+            if self.director_approval_status == "rejected":
+                return "rejected"
+            if self.director_approval_status == "pending":
+                return "pending"
+            return "verified"
+        if desig in ("hod", "teacher"):
+            if prof_status in ("pending", "rejected") and self.faculty_request_status in ("pending", "rejected"):
+                return prof_status
+            return "verified"
+        # Student
+        if self.hod_approval_status == "approved":
+            return "verified"
+        if self.hod_approval_status == "pending":
+            return "pending"
+        if self.hod_approval_status == "rejected":
+            return "rejected"
+        if prof_status in VERIFICATION_STATUSES:
+            return prof_status
+        return "unverified"
+
+    @property
+    def pending_request_status(self):
+        """Status of a pending/rejected elevation request when a user requests a privileged designation."""
+        req = self.requested_designation
+        if not req:
+            return ""
+        prof = getattr(self, "professional_profile", {}) or {}
+        if req in ("director", "principal"):
+            if self.director_approval_status in ("pending", "rejected"):
+                return self.director_approval_status
+        if self.faculty_request_status in ("pending", "rejected"):
+            return self.faculty_request_status
+        p_stat = str(prof.get("verification_status") or "").strip().lower()
+        if p_stat in ("pending", "rejected"):
+            return p_stat
+        return ""
+
+    def get_identity_summary(self):
+        """Returns a complete, backward-compatible academic & professional identity summary."""
+        desig = self.effective_designation
+        req_desig = self.requested_designation
+        ver_status = self.effective_verification_status
+        req_status = self.pending_request_status
+        prof = getattr(self, "professional_profile", {}) or {}
+        stu = getattr(self, "student_profile", {}) or {}
+        tch = getattr(self, "teacher_profile", {}) or {}
+        inst = getattr(self, "institutional_profile", {}) or {}
+
+        institution_name = (
+            prof.get("institution_name")
+            or (self.director_college if desig in ("director", "principal") else "")
+            or (self.hod_college if desig in ("hod", "teacher") else "")
+            or self.college
+            or ""
+        )
+        department = (
+            prof.get("department")
+            or (inst.get("department") if desig in ("hod", "director", "principal") else "")
+            or (tch.get("department") if desig == "teacher" else "")
+            or (self.hod_department if desig in ("hod", "teacher") else "")
+            or self.branch
+            or ""
+        )
+        academic_session = prof.get("academic_session") or inst.get("academic_session") or tch.get("academic_session") or ""
+
+        degree = stu.get("degree") or ""
+        branch = stu.get("branch") or self.branch or department
+        year = stu.get("year") or self.year or ""
+        semester = stu.get("semester") if stu.get("semester") not in (None, "", 0) else self.semester
+        admission_year = stu.get("admission_year") or None
+        graduation_year = stu.get("graduation_year") or None
+
+        faculty_position = tch.get("faculty_position") or self._data.get("teacher_title") or ("Faculty" if desig == "teacher" else "")
+        subjects = list(tch.get("subjects") or [])
+        teaching_years = list(tch.get("teaching_years") or [])
+        if not teaching_years and desig in ("teacher", "hod") and self.assigned_year:
+            teaching_years = ["1", "2", "3", "4"] if self.assigned_year == "all" else [str(self.assigned_year)]
+        teaching_semesters = list(tch.get("teaching_semesters") or [])
+
+        default_official = {
+            "hod": "Head of Department",
+            "director": "Director",
+            "principal": "Principal",
+            "admin": "Platform Administrator",
+        }.get(desig, "")
+        official_designation = inst.get("official_designation") or default_official
+        responsibilities = inst.get("responsibilities") or ""
+
+        def _yr_fmt(y_list):
+            if not y_list:
+                return ""
+            clean = [str(y).strip() for y in y_list if str(y).strip()]
+            if set(["1", "2", "3", "4"]).issubset(set(clean)) or "all" in clean:
+                return "All Years (1st–4th)"
+            ords = {"1": "1st", "2": "2nd", "3": "3rd", "4": "4th"}
+            return ", ".join(f"{ords.get(y, y)} Year" for y in clean)
+
+        teaching_years_label = _yr_fmt(teaching_years)
+
+        # Build executive headline
+        if desig == "admin":
+            headline = "Platform Administrator • SkillRock"
+            role_bio_default = "Platform Administrator overseeing institutional onboarding, academic governance, and system quality."
+        elif desig in ("director", "principal"):
+            parts = [official_designation or DESIGNATION_LABELS[desig]]
+            if institution_name:
+                parts.append(institution_name)
+            headline = " • ".join(parts)
+            role_bio_default = f"{official_designation or DESIGNATION_LABELS[desig]} leading academic excellence and institutional governance."
+        elif desig == "hod":
+            parts = [official_designation or "Head of Department"]
+            if department:
+                parts.append(department)
+            if institution_name:
+                parts.append(institution_name)
+            headline = " • ".join(parts)
+            role_bio_default = f"Head of Department leading faculty coordination, curriculum assessments, and student verification."
+        elif desig == "teacher":
+            parts = [faculty_position or "Faculty"]
+            if department:
+                parts.append(department)
+            if teaching_years_label:
+                parts.append(f"Teaching {teaching_years_label}")
+            headline = " • ".join(parts)
+            role_bio_default = "Faculty educator conducting college assessments, mentoring students, and sharing study materials."
+        else:
+            parts = []
+            if degree:
+                parts.append(degree)
+            if branch:
+                parts.append(branch)
+            if year:
+                parts.append(year)
+            if semester:
+                parts.append(f"Sem {semester}")
+            if not parts:
+                parts.append("Academic Profile Incomplete")
+            headline = " • ".join(parts)
+            role_bio_default = "Student passionate about learning, building projects, and exchanging skills."
+
+        ver_labels = {
+            "verified": "Verified",
+            "pending": "Pending Verification",
+            "rejected": "Verification Rejected",
+            "unverified": "Unverified",
+        }
+        verified_by = prof.get("verified_by") or self.assigned_hod_name or ""
+        verified_at = prof.get("verified_at") or self.hod_reviewed_at
+        rejection_reason = prof.get("rejection_reason") or self.hod_rejection_reason or ""
+
+        return {
+            "designation": desig,
+            "designation_label": DESIGNATION_LABELS.get(desig, "Student"),
+            "requested_designation": req_desig,
+            "requested_designation_label": DESIGNATION_LABELS.get(req_desig, "") if req_desig else "",
+            "request_status": req_status,
+            "verification_status": ver_status,
+            "verification_label": ver_labels.get(ver_status, "Unverified"),
+            "verified_by": verified_by,
+            "verified_at": verified_at,
+            "rejection_reason": rejection_reason,
+            "institution_name": institution_name,
+            "institution_id": prof.get("institution_id") or _slugify_institution(institution_name),
+            "department": department,
+            "academic_session": academic_session,
+            "degree": degree,
+            "branch": branch,
+            "year": year,
+            "semester": semester,
+            "admission_year": admission_year,
+            "graduation_year": graduation_year,
+            "faculty_position": faculty_position,
+            "subjects": subjects,
+            "teaching_years": teaching_years,
+            "teaching_years_label": teaching_years_label,
+            "teaching_semesters": teaching_semesters,
+            "official_designation": official_designation,
+            "responsibilities": responsibilities,
+            "headline": headline,
+            "role_bio_default": role_bio_default,
+        }
+
+    @property
+    def academic_headline(self):
+        return self.get_identity_summary()["headline"]
 
     @property
     def academic_year_num(self):
@@ -612,7 +869,7 @@ class User(UserMixin):
 
     @property
     def needs_academic_onboarding(self):
-        if self.is_admin or self.is_teacher or self.is_hod:
+        if self.is_admin or self.is_teacher or self.is_hod or self.is_director:
             return False
         return not (
             bool(str(self.name or "").strip())
@@ -884,12 +1141,17 @@ class User(UserMixin):
         self._data["hod_approval_status"] = self.hod_approval_status
         self._data["hod_department"] = self.hod_department
         self._data["hod_college"] = self.hod_college
-        self._data["is_director"] = bool(self.role == "director" or self._data.get("is_director", False))
+        self._data["is_director"] = bool(self.role in ("director", "principal") or self._data.get("is_director", False) or self._data.get("is_principal", False))
+        self._data["is_principal"] = bool(self.role == "principal" or self._data.get("is_principal", False))
         self._data["director_college"] = self.director_college
         self._data["director_approval_status"] = self.director_approval_status
         self._data["faculty_profile_completed"] = self.faculty_profile_completed
         self._data["faculty_requested_post"] = self.faculty_requested_post
         self._data["faculty_request_status"] = self.faculty_request_status
+        self._data["professional_profile"] = dict(getattr(self, "professional_profile", {}) or {})
+        self._data["student_profile"] = dict(getattr(self, "student_profile", {}) or {})
+        self._data["teacher_profile"] = dict(getattr(self, "teacher_profile", {}) or {})
+        self._data["institutional_profile"] = dict(getattr(self, "institutional_profile", {}) or {})
         self._data["hod_reviewed_at"] = self.hod_reviewed_at
         self._data["hod_rejection_reason"] = self.hod_rejection_reason
         self._data["bio"] = self.bio

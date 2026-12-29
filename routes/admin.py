@@ -2678,7 +2678,12 @@ def teachers_list():
         prefill_email = prefill_user.email
 
     director_docs = list(db.users.find({
-        "$or": [{"director_approval_status": {"$in": ["pending", "approved", "rejected"]}}, {"is_director": True}]
+        "$or": [
+            {"director_approval_status": {"$in": ["pending", "approved", "rejected"]}},
+            {"is_director": True},
+            {"is_principal": True},
+            {"professional_profile.requested_designation": {"$in": ["director", "principal"]}},
+        ]
     }).sort("updated_at", -1))
     director_requests = [User(d) for d in director_docs]
 
@@ -2696,7 +2701,7 @@ def teachers_list():
 
 @admin_bp.route("/directors/<user_id>/decision", methods=["POST"])
 def directors_decision(user_id):
-    """Approves or declines a College Director request."""
+    """Approves or declines a College Director or Principal request."""
     if not getattr(current_user, "is_admin", False):
         flash("Access Denied: Super Administrator privileges required.", "danger")
         return redirect(url_for("admin.teachers_list"))
@@ -2707,23 +2712,60 @@ def directors_decision(user_id):
         return redirect(url_for("admin.teachers_list"))
 
     decision = request.form.get("decision", "").strip().lower()
+    req_desig = (target.requested_designation or "").lower()
+    inst_official = str((getattr(target, "institutional_profile", {}) or {}).get("official_designation") or "").strip()
+    is_principal_req = (req_desig == "principal") or (inst_official.lower() == "principal") or (target.role == "principal")
+    final_desig = "principal" if is_principal_req else "director"
+    final_label = "Principal" if is_principal_req else "Director"
+
     if decision == "approve":
         if target.role != "admin":
-            target.role = "director"
+            target.role = final_desig
         target._data["is_director"] = True
+        target._data["is_principal"] = bool(is_principal_req)
         target._data["is_teacher"] = True
         target.director_approval_status = "approved"
         target.hod_college = target.director_college or target.college or target.hod_college
-        target._data["teacher_title"] = f"Director ({target.hod_college or 'College'})"
+        target.college = target.college or target.hod_college
+        target._data["teacher_title"] = f"{final_label} ({target.hod_college or 'College'})"
+        target.professional_profile = {
+            **dict(getattr(target, "professional_profile", {}) or {}),
+            "designation": final_desig,
+            "requested_designation": "",
+            "institution_name": target.hod_college or target.college,
+            "verification_status": "verified",
+            "verified_by": getattr(current_user, "email", "admin"),
+            "verified_at": datetime.now(timezone.utc),
+            "rejection_reason": "",
+        }
+        target.institutional_profile = {
+            **dict(getattr(target, "institutional_profile", {}) or {}),
+            "official_designation": inst_official or final_label,
+        }
         target.save()
-        flash(f"🏛️ Approved {target.name} as College Director for {target.hod_college or 'College'}!", "success")
+        from models.mongo import Notification
+        Notification({
+            "recipient_id": str(target.id),
+            "sender_id": str(current_user.id),
+            "type": "system",
+            "title": f"{final_label} Verification Approved",
+            "message": f"Admin approved your {final_label} role for {target.hod_college or 'your college'}.",
+            "link": "/profile",
+        }).save()
+        flash(f"🏛️ Approved {target.name} as College {final_label} for {target.hod_college or 'College'}!", "success")
     elif decision == "reject":
         target._data["is_director"] = False
-        if target.role == "director":
+        target._data["is_principal"] = False
+        if target.role in ("director", "principal"):
             target.role = "student"
         target.director_approval_status = "rejected"
+        target.professional_profile = {
+            **dict(getattr(target, "professional_profile", {}) or {}),
+            "verification_status": "rejected",
+            "rejection_reason": f"{final_label} request declined by Administrator.",
+        }
         target.save()
-        flash(f"Declined Director request for {target.name}.", "info")
+        flash(f"Declined {final_label} request for {target.name}.", "info")
     return redirect(url_for("admin.teachers_list"))
 
 

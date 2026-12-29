@@ -1,44 +1,299 @@
 {% extends "base.html" %}
 
-{% block title %}{{ user.name }} — Skill Rock Profile{% endblock %}
+{% block title %}{{ user.name }} — {{ identity.designation_label }} Profile | SkillRock{% endblock %}
+
+{% block head %}
+<style>
+    .sr-profile-wrap {
+        max-width: 880px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+    }
+    .sr-profile-header-card {
+        padding: 24px;
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card);
+    }
+    .sr-profile-top-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 16px;
+    }
+    .sr-profile-identity-row {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+        flex: 1;
+        min-width: 0;
+    }
+    .sr-profile-avatar {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid rgba(99, 102, 241, 0.35);
+        background: var(--bg-elevated);
+        flex-shrink: 0;
+    }
+    .sr-name-line {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 5px;
+    }
+    .sr-profile-name {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: var(--text-main);
+        margin: 0;
+        letter-spacing: -0.02em;
+    }
+    .sr-desig-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        letter-spacing: 0.02em;
+    }
+    .sr-desig-student {
+        background: rgba(99, 102, 241, 0.14);
+        color: #818CF8;
+        border: 1px solid rgba(99, 102, 241, 0.32);
+    }
+    .sr-desig-teacher {
+        background: rgba(56, 189, 248, 0.14);
+        color: #38BDF8;
+        border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .sr-desig-hod {
+        background: rgba(139, 92, 246, 0.16);
+        color: #A78BFA;
+        border: 1px solid rgba(139, 92, 246, 0.36);
+    }
+    .sr-desig-director, .sr-desig-principal {
+        background: rgba(245, 158, 11, 0.15);
+        color: #FBBF24;
+        border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .sr-desig-admin {
+        background: rgba(239, 68, 68, 0.15);
+        color: #F87171;
+        border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    [data-theme="light"] .sr-desig-student { color: #4F46E5; }
+    [data-theme="light"] .sr-desig-teacher { color: #0284C7; }
+    [data-theme="light"] .sr-desig-hod { color: #7C3AED; }
+    [data-theme="light"] .sr-desig-director,
+    [data-theme="light"] .sr-desig-principal { color: #B45309; }
+    [data-theme="light"] .sr-desig-admin { color: #DC2626; }
+
+    .sr-ver-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 9999px;
+    }
+    .sr-ver-verified {
+        background: rgba(16, 185, 129, 0.14);
+        color: #10B981;
+        border: 1px solid rgba(16, 185, 129, 0.32);
+    }
+    .sr-ver-pending {
+        background: rgba(245, 158, 11, 0.14);
+        color: #F59E0B;
+        border: 1px solid rgba(245, 158, 11, 0.34);
+    }
+    .sr-ver-rejected {
+        background: rgba(239, 68, 68, 0.14);
+        color: #EF4444;
+        border: 1px solid rgba(239, 68, 68, 0.34);
+    }
+    .sr-ver-unverified {
+        background: rgba(148, 163, 184, 0.14);
+        color: var(--text-secondary);
+        border: 1px solid var(--border-color);
+    }
+
+    .sr-headline {
+        font-size: 0.94rem;
+        font-weight: 600;
+        color: var(--text-main);
+        margin-bottom: 3px;
+    }
+    .sr-inst-line {
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    .sr-pending-banner {
+        margin-top: 10px;
+        padding: 9px 13px;
+        border-radius: 10px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .sr-pending-banner.pending {
+        background: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.32);
+        color: #FBBF24;
+    }
+    .sr-pending-banner.rejected {
+        background: rgba(239, 68, 68, 0.12);
+        border: 1px solid rgba(239, 68, 68, 0.32);
+        color: #F87171;
+    }
+    [data-theme="light"] .sr-pending-banner.pending { color: #B45309; }
+    [data-theme="light"] .sr-pending-banner.rejected { color: #DC2626; }
+
+    .sr-prof-card {
+        padding: 20px 24px;
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card);
+    }
+    .sr-prof-card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border-color);
+    }
+    .sr-prof-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 20px;
+    }
+    .sr-prof-item {
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 11px 14px;
+    }
+    .sr-prof-item.full-span {
+        grid-column: 1 / -1;
+    }
+    .sr-prof-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+    }
+    .sr-prof-val {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--text-main);
+        word-break: break-word;
+    }
+    .sr-chip-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 2px;
+    }
+    .sr-subject-chip {
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        background: rgba(99, 102, 241, 0.12);
+        color: #818CF8;
+        border: 1px solid rgba(99, 102, 241, 0.25);
+    }
+    [data-theme="light"] .sr-subject-chip {
+        color: #4F46E5;
+    }
+    @media (max-width: 640px) {
+        .sr-profile-header-card, .sr-prof-card {
+            padding: 16px;
+        }
+        .sr-profile-avatar {
+            width: 58px;
+            height: 58px;
+        }
+        .sr-profile-name {
+            font-size: 1.28rem;
+        }
+        .sr-prof-grid {
+            grid-template-columns: 1fr;
+            gap: 10px;
+        }
+    }
+</style>
+{% endblock %}
 
 {% block content %}
-<div style="max-width: 800px; margin: 0 auto;">
+<div class="sr-profile-wrap">
     <!-- Profile Header Card -->
-    <div class="card" style="padding: 24px; margin-bottom: 24px;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px;">
-            <div style="display: flex; gap: 16px; align-items: center;">
-                <img src="{{ user.avatar_url }}" alt="avatar" class="avatar-img" style="width: 64px; height: 64px;">
-                <div>
-                    <h1 style="font-size: 1.6rem; margin-bottom: 2px;">{{ user.name }}</h1>
-                    <div style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 6px;">
-                        {{ user.branch or 'Branch Not Set' }} • {{ user.year or 'Year Not Set' }}{% if user.semester %} • Sem {{ user.semester }}{% endif %}{% if user.college %} • {{ user.college }}{% endif %}
-                    </div>
-                    {% if is_own_profile and not (user.is_admin or user.is_teacher or user.is_hod) %}
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
-                        {% if user.hod_approval_status == 'approved' %}
-                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.3);">
-                            ✅ HOD Verified ({{ user.assigned_hod_name or 'HOD' }})
+    <div class="sr-profile-header-card">
+        <div class="sr-profile-top-row">
+            <div class="sr-profile-identity-row">
+                <img src="{{ user.avatar_url }}" alt="{{ user.name }}" class="sr-profile-avatar">
+                <div style="min-width: 0; flex: 1;">
+                    <div class="sr-name-line">
+                        <h1 class="sr-profile-name">{{ user.name }}</h1>
+                        <span class="sr-desig-badge sr-desig-{{ identity.designation }}">
+                            {{ identity.designation_label }}
                         </span>
-                        {% elif user.hod_approval_status == 'pending' %}
-                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(245,158,11,0.15); color: #FBBF24; border: 1px solid rgba(245,158,11,0.3);">
-                            ⏳ Pending HOD Approval ({{ user.assigned_hod_name or 'HOD' }})
-                        </span>
-                        {% elif user.hod_approval_status == 'rejected' %}
-                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.3);">
-                            ❌ Declined by HOD
-                        </span>
+                        {% if identity.verification_status == 'verified' %}
+                            <span class="sr-ver-badge sr-ver-verified" title="Authorized & Verified">
+                                <i data-lucide="badge-check" style="width: 13px; height: 13px;"></i>
+                                Verified
+                            </span>
+                        {% elif identity.verification_status == 'pending' %}
+                            <span class="sr-ver-badge sr-ver-pending">
+                                <i data-lucide="clock" style="width: 13px; height: 13px;"></i>
+                                Pending Verification
+                            </span>
+                        {% elif identity.verification_status == 'rejected' %}
+                            <span class="sr-ver-badge sr-ver-rejected">
+                                <i data-lucide="x-circle" style="width: 13px; height: 13px;"></i>
+                                Rejected
+                            </span>
                         {% else %}
-                        <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: rgba(99,102,241,0.15); color: #A5B4FC; border: 1px solid rgba(99,102,241,0.3);">
-                            🎓 Academic Verification Needed
-                        </span>
+                            <span class="sr-ver-badge sr-ver-unverified">
+                                Unverified
+                            </span>
                         {% endif %}
-                        <a href="{{ url_for('profile.academic_setup') }}" style="font-size: 0.76rem; font-weight: 700; color: #38BDF8; text-decoration: none;">
-                            Update Academic / HOD Details &rarr;
-                        </a>
                     </div>
-                    {% endif %}
-                    <div style="display: flex; align-items: center; gap: 12px; font-size: 0.85rem;">
+
+                    <div class="sr-headline">{{ identity.headline }}</div>
+
+                    <div class="sr-inst-line">
+                        <i data-lucide="building-2" style="width: 14px; height: 14px; color: var(--text-muted);"></i>
+                        <span>{{ identity.institution_name or 'Institution Not Set' }}</span>
+                        {% if identity.academic_session %}
+                            <span style="color: var(--border-color);">•</span>
+                            <span>Session {{ identity.academic_session }}</span>
+                        {% endif %}
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.83rem;">
                         <span style="font-weight: 600; color: var(--primary-blue);">
                             {{ user.level_name }} ({{ user.xp }} XP)
                         </span>
@@ -50,30 +305,33 @@
                 </div>
             </div>
 
-            <div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                 {% if is_own_profile %}
-                    <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-secondary btn-sm">
-                        Edit Profile
+                    <a href="{{ url_for('profile.edit_profile') }}" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="edit-3" style="width: 14px; height: 14px;"></i>
+                        <span>Edit Profile</span>
                     </a>
+                    {% if user.is_teacher or user.is_hod or user.is_director or user.is_admin %}
+                    <a href="{{ url_for('teacher.assessments_dashboard') }}" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                        <i data-lucide="layout-dashboard" style="width: 14px; height: 14px;"></i>
+                        <span>Workspace</span>
+                    </a>
+                    {% endif %}
                 {% else %}
                     {% if match_info %}
-                        <div style="text-align: right; margin-bottom: 8px;">
-                            <span class="match-pill">{{ match_info.score }}% Match</span>
-                        </div>
+                        <span class="match-pill">{{ match_info.score }}% Match</span>
                     {% endif %}
                     {% if is_connected %}
-                        <div style="display: flex; gap: 8px; align-items: center; justify-content: flex-end;">
-                            <span class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 5px; cursor: default; background: var(--bg-elevated); color: var(--text-main); border-color: var(--border-color); font-weight: 600;">
-                                <i data-lucide="check" style="width: 15px; height: 15px; color: var(--primary-blue);"></i>
-                                <span>Following</span>
-                            </span>
-                            <a href="{{ url_for('chat.conversation', partner_id=user.id) }}" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
-                                <i data-lucide="send" style="width: 14px; height: 14px;"></i>
-                                <span>Message</span>
-                            </a>
-                        </div>
+                        <span class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 5px; cursor: default;">
+                            <i data-lucide="check" style="width: 15px; height: 15px; color: var(--primary-blue);"></i>
+                            <span>Following</span>
+                        </span>
+                        <a href="{{ url_for('chat.conversation', partner_id=user.id) }}" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                            <i data-lucide="send" style="width: 14px; height: 14px;"></i>
+                            <span>Message</span>
+                        </a>
                     {% elif is_pending_sent %}
-                        <span class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; cursor: default; background: var(--bg-elevated); color: var(--text-secondary); border-color: var(--border-color); font-weight: 500;">
+                        <span class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; cursor: default;">
                             <i data-lucide="clock" style="width: 15px; height: 15px;"></i>
                             <span>Requested</span>
                         </span>
@@ -95,16 +353,169 @@
             </div>
         </div>
 
-        {% if user.bio %}
-            <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;">
-                {{ user.bio }}
+        {% if is_own_profile and identity.requested_designation and identity.request_status in ('pending', 'rejected') %}
+            <div class="sr-pending-banner {{ identity.request_status }}">
+                <span>
+                    {% if identity.request_status == 'pending' %}
+                        ⏳ Pending Verification: Your request for <strong>{{ identity.requested_designation_label }}</strong> at <strong>{{ identity.institution_name or 'your college' }}</strong> is awaiting authorized approval.
+                    {% else %}
+                        ❌ Verification Declined: Your request for <strong>{{ identity.requested_designation_label }}</strong> was declined{% if identity.rejection_reason %}: {{ identity.rejection_reason }}{% endif %}.
+                    {% endif %}
+                </span>
+                <a href="{{ url_for('profile.edit_profile') }}" style="color: inherit; text-decoration: underline;">Update Request &rarr;</a>
+            </div>
+        {% elif is_own_profile and identity.designation == 'student' and identity.verification_status in ('unverified', 'pending', 'rejected') %}
+            <div class="sr-pending-banner {{ 'rejected' if identity.verification_status == 'rejected' else 'pending' }}">
+                <span>
+                    {% if identity.verification_status == 'pending' %}
+                        ⏳ Pending HOD Approval ({{ user.assigned_hod_name or 'Department HOD' }}) for college tests &amp; StudyHub access.
+                    {% elif identity.verification_status == 'rejected' %}
+                        ❌ Academic details declined by HOD{% if identity.rejection_reason %}: {{ identity.rejection_reason }}{% endif %}.
+                    {% else %}
+                        🎓 Complete your academic details to unlock HOD-verified college tests and StudyHub materials.
+                    {% endif %}
+                </span>
+                <a href="{{ url_for('profile.edit_profile') }}" style="color: inherit; text-decoration: underline;">Update Details &rarr;</a>
             </div>
         {% endif %}
+
+        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.9rem; line-height: 1.55;">
+            {{ user.bio or identity.role_bio_default }}
+        </div>
     </div>
 
-    <!-- Skills Sections: What can you teach & What do you want to learn -->
-    <div class="grid-2" style="margin-bottom: 24px;">
-        <!-- I Can Teach -->
+    <!-- Academic & Professional Identity Section -->
+    <div class="sr-prof-card">
+        <div class="sr-prof-card-head">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i data-lucide="graduation-cap" style="width: 19px; height: 19px; color: var(--primary-action);"></i>
+                <h2 style="font-size: 1.08rem; font-weight: 800; margin: 0; color: var(--text-main);">Academic &amp; Professional Information</h2>
+            </div>
+            {% if is_own_profile %}
+            <a href="{{ url_for('profile.edit_profile') }}" style="font-size: 0.8rem; font-weight: 700; color: var(--primary-action); text-decoration: none;">
+                Update Role / Academic Info &rarr;
+            </a>
+            {% endif %}
+        </div>
+
+        <div class="sr-prof-grid">
+            <div class="sr-prof-item">
+                <div class="sr-prof-label">Designation</div>
+                <div class="sr-prof-val">
+                    {{ identity.designation_label }}
+                    {% if identity.designation in ('hod', 'director', 'principal', 'admin') and identity.official_designation %}
+                        <span style="color: var(--text-secondary); font-weight: 500;">({{ identity.official_designation }})</span>
+                    {% elif identity.designation == 'teacher' and identity.faculty_position %}
+                        <span style="color: var(--text-secondary); font-weight: 500;">({{ identity.faculty_position }})</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="sr-prof-item">
+                <div class="sr-prof-label">Verification Status</div>
+                <div class="sr-prof-val">
+                    {{ identity.verification_label }}
+                    {% if identity.verification_status == 'verified' and identity.verified_by %}
+                        <span style="color: var(--text-secondary); font-size: 0.8rem; font-weight: 500;"> • By {{ identity.verified_by }}</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="sr-prof-item">
+                <div class="sr-prof-label">Institution / College</div>
+                <div class="sr-prof-val">{{ identity.institution_name or 'Not specified' }}</div>
+            </div>
+
+            {% if identity.designation in ('student', 'teacher', 'hod') or identity.department %}
+            <div class="sr-prof-item">
+                <div class="sr-prof-label">{% if identity.designation == 'hod' %}Department Under Leadership{% else %}Department / Branch{% endif %}</div>
+                <div class="sr-prof-val">{{ identity.department or 'Not specified' }}</div>
+            </div>
+            {% endif %}
+
+            {% if identity.designation == 'student' %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Degree / Program</div>
+                    <div class="sr-prof-val">{{ identity.degree or 'Not specified' }}</div>
+                </div>
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Current Year &amp; Semester</div>
+                    <div class="sr-prof-val">
+                        {{ identity.year or 'Year Not Set' }}{% if identity.semester %} • Semester {{ identity.semester }}{% endif %}
+                    </div>
+                </div>
+                {% if identity.admission_year or identity.graduation_year %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Batch Tenure</div>
+                    <div class="sr-prof-val">
+                        {{ identity.admission_year or '—' }} – {{ identity.graduation_year or '—' }}
+                    </div>
+                </div>
+                {% endif %}
+            {% elif identity.designation == 'teacher' %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Teaching Years</div>
+                    <div class="sr-prof-val">
+                        {{ identity.teaching_years_label or 'Not specified' }}
+                        {% if identity.teaching_semesters %}
+                            <span style="color: var(--text-secondary); font-size: 0.82rem; font-weight: 500;">
+                                (Sem {{ identity.teaching_semesters | join(', ') }})
+                            </span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Academic Session</div>
+                    <div class="sr-prof-val">{{ identity.academic_session or 'Current Session' }}</div>
+                </div>
+                <div class="sr-prof-item full-span">
+                    <div class="sr-prof-label">Subjects Taught</div>
+                    {% if identity.subjects %}
+                    <div class="sr-chip-list">
+                        {% for sub in identity.subjects %}
+                            <span class="sr-subject-chip">{{ sub }}</span>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="sr-prof-val" style="color: var(--text-muted);">No subjects added yet.</div>
+                    {% endif %}
+                </div>
+            {% elif identity.designation == 'hod' %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Academic Session</div>
+                    <div class="sr-prof-val">{{ identity.academic_session or 'Current Session' }}</div>
+                </div>
+                {% if identity.teaching_years_label %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Year Scope</div>
+                    <div class="sr-prof-val">{{ identity.teaching_years_label }}</div>
+                </div>
+                {% endif %}
+                {% if identity.subjects %}
+                <div class="sr-prof-item full-span">
+                    <div class="sr-prof-label">Subjects Taught by HOD</div>
+                    <div class="sr-chip-list">
+                        {% for sub in identity.subjects %}
+                            <span class="sr-subject-chip">{{ sub }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            {% elif identity.designation in ('director', 'principal', 'admin') %}
+                <div class="sr-prof-item">
+                    <div class="sr-prof-label">Academic Session</div>
+                    <div class="sr-prof-val">{{ identity.academic_session or 'Current Session' }}</div>
+                </div>
+                <div class="sr-prof-item full-span">
+                    <div class="sr-prof-label">Institutional Responsibilities</div>
+                    <div class="sr-prof-val">{{ identity.responsibilities or 'Institutional academic governance, department oversight, and examination integrity.' }}</div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Skills Sections: What I Can Teach & What I Want to Learn -->
+    <div class="grid-2">
         <div class="card">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
                 <h3 style="color: var(--success); font-size: 1.05rem;">What I Can Teach</h3>
@@ -148,7 +559,6 @@
             {% endif %}
         </div>
 
-        <!-- I Want to Learn -->
         <div class="card">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
                 <h3 style="color: var(--secondary-indigo); font-size: 1.05rem;">What I Want to Learn</h3>
@@ -193,7 +603,6 @@
         </div>
     </div>
 
-    <!-- Datalist for autocomplete skills -->
     <datalist id="predefinedSkills">
         {% if all_skills %}
             {% for sk in all_skills %}
@@ -202,7 +611,7 @@
         {% endif %}
     </datalist>
 
-    <!-- Achievements (5 Badges) -->
+    <!-- Achievements -->
     <div class="card" style="padding: 20px 24px;">
         <h3 style="margin-bottom: 4px;">Achievements</h3>
         <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 16px;">Milestones unlocked through peer swaps and sessions.</p>

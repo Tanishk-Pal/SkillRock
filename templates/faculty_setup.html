@@ -76,7 +76,8 @@
                 <select name="post_choice" id="facultyPostSelect" onchange="toggleFacultyFields(this.value)" class="form-control" style="width: 100%; padding: 10px 12px; border-radius: 8px;">
                     <option value="teacher" {% if post_choice == 'teacher' %}selected{% endif %}>👨‍🏫 Teacher / Faculty</option>
                     <option value="hod" {% if post_choice == 'hod' %}selected{% endif %}>🎓 HOD (Head of Department)</option>
-                    <option value="director" {% if post_choice == 'director' or user.is_director %}selected{% endif %}>🏛️ College Director</option>
+                    <option value="director" {% if post_choice == 'director' or (user.is_director and not user.is_principal) %}selected{% endif %}>🏛️ College Director</option>
+                    <option value="principal" {% if post_choice == 'principal' or user.is_principal %}selected{% endif %}>🏛️ College Principal</option>
                 </select>
             </div>
 
@@ -155,7 +156,7 @@ function toggleFacultyCustomCollege(val) {
 function toggleFacultyFields(postVal) {
     const byWrap = document.getElementById('facultyBranchYearWrap');
     if (!byWrap) return;
-    byWrap.style.display = (postVal === 'director') ? 'none' : 'grid';
+    byWrap.style.display = (postVal === 'director' || postVal === 'principal') ? 'none' : 'grid';
 }
 </script>
 {% endblock %}

@@ -239,7 +239,10 @@
                                         <span class="match-pill" style="font-size: 0.72rem; padding: 2px 8px; flex-shrink: 0;">{{ item.score }}% Match</span>
                                     </div>
                                     <div style="font-size: 0.8rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;">
-                                        {{ student.branch or 'Engineering' }} • {{ student.year or 'Student' }}
+                                        {% if student.effective_designation != 'student' %}
+                                            <span style="font-weight: 700; color: #818CF8;">{{ student.designation_label }}</span> • 
+                                        {% endif %}
+                                        {{ student.academic_headline }}
                                     </div>
                                     <div style="font-size: 0.76rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                                         {{ student.college or 'SkillRock Campus' }}

@@ -1,54 +1,386 @@
 {% extends "base.html" %}
 
-{% block title %}Edit Profile — Skill Rock{% endblock %}
+{% block title %}Edit Profile &amp; Academic Identity — SkillRock{% endblock %}
+
+{% block head %}
+<style>
+    .sr-edit-wrap {
+        max-width: 680px;
+        margin: 16px auto 32px;
+    }
+    .sr-edit-card {
+        padding: 26px;
+        border-radius: 16px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card);
+    }
+    .sr-edit-grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+    }
+    .sr-role-section {
+        margin-top: 14px;
+        padding: 16px;
+        border-radius: 12px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-elevated);
+    }
+    .sr-role-section-title {
+        font-size: 0.86rem;
+        font-weight: 800;
+        color: var(--text-main);
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .sr-verify-notice {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        background: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.34);
+        color: #FBBF24;
+    }
+    [data-theme="light"] .sr-verify-notice {
+        color: #B45309;
+    }
+    .sr-year-check-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .sr-year-pill-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 9999px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card);
+        color: var(--text-main);
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    @media (max-width: 640px) {
+        .sr-edit-card {
+            padding: 18px 16px;
+        }
+        .sr-edit-grid2 {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+{% endblock %}
 
 {% block content %}
-<div style="max-width: 540px; margin: 20px auto;">
-    <div class="card" style="padding: 28px;">
-        <div class="page-header" style="margin-bottom: 20px;">
-            <h1 class="page-title" style="font-size: 1.5rem;">Edit Profile</h1>
-            <p class="page-subtitle">Update your student information.</p>
+{% set selected_desig = identity.requested_designation or identity.designation or 'student' %}
+{% set known_colleges = [
+    'Bansal College Of Engineering',
+    'Bansal Institute Of Science & Technology',
+    'LNCT (Lakshmi Narain College of Technology)',
+    'Oriental Institute Of Science & Technology',
+    'TIT (Technocrats Institute of Technology)',
+    'SAGE University',
+    'UIT RGPV'
+] %}
+{% set cur_inst = identity.institution_name or user.college or '' %}
+{% set is_other_col = cur_inst and (cur_inst not in known_colleges) and (cur_inst != 'All') %}
+
+<div class="sr-edit-wrap">
+    <div class="sr-edit-card">
+        <div class="page-header" style="margin-bottom: 18px;">
+            <h1 class="page-title" style="font-size: 1.45rem; margin-bottom: 4px;">Edit Role &amp; Academic Profile</h1>
+            <p class="page-subtitle" style="margin: 0;">Configure your designation, institution, department, and verification details.</p>
         </div>
 
-        <form action="{{ url_for('profile.edit_profile') }}" method="POST">
-            <div class="form-group">
-                <label class="form-label">Full Name</label>
-                <input type="text" name="name" class="form-control" value="{{ user.name }}" required>
-            </div>
-
-            <div class="form-group">
-                <label class="form-label">College / University</label>
-                <input type="text" name="college" class="form-control" value="{{ user.college }}" required>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+        <form action="{{ url_for('profile.edit_profile') }}" method="POST" id="srEditProfileForm">
+            <!-- Designation & Core Info -->
+            <div class="sr-edit-grid2">
                 <div class="form-group">
-                    <label class="form-label">Course / Branch</label>
-                    <input type="text" name="branch" class="form-control" value="{{ user.branch }}" required>
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label">Academic Year</label>
-                    <select name="year" class="form-select">
-                        <option value="1st Year" {% if user.year == '1st Year' %}selected{% endif %}>1st Year</option>
-                        <option value="2nd Year" {% if user.year == '2nd Year' %}selected{% endif %}>2nd Year</option>
-                        <option value="3rd Year" {% if user.year == '3rd Year' %}selected{% endif %}>3rd Year</option>
-                        <option value="4th Year" {% if user.year == '4th Year' %}selected{% endif %}>4th Year</option>
-                        <option value="Postgraduate" {% if user.year == 'Postgraduate' %}selected{% endif %}>Postgraduate</option>
+                    <label class="form-label">Primary Designation *</label>
+                    <select name="designation" id="designationSelect" class="form-select" required onchange="onDesignationChange(this.value)">
+                        <option value="student" {% if selected_desig == 'student' %}selected{% endif %}>Student</option>
+                        <option value="teacher" {% if selected_desig == 'teacher' %}selected{% endif %}>Teacher / Faculty</option>
+                        <option value="hod" {% if selected_desig == 'hod' %}selected{% endif %}>HOD (Head of Department)</option>
+                        <option value="director" {% if selected_desig == 'director' %}selected{% endif %}>Director</option>
+                        <option value="principal" {% if selected_desig == 'principal' %}selected{% endif %}>Principal</option>
+                        {% if user.is_admin %}
+                        <option value="admin" {% if selected_desig == 'admin' %}selected{% endif %}>Admin</option>
+                        {% endif %}
                     </select>
                 </div>
+
+                <div class="form-group">
+                    <label class="form-label">Full Name *</label>
+                    <input type="text" name="name" class="form-control" value="{{ user.name }}" required>
+                </div>
             </div>
 
-            <div class="form-group">
-                <label class="form-label">Bio</label>
-                <textarea name="bio" class="form-control" rows="3" placeholder="Briefly describe your interests...">{{ user.bio }}</textarea>
+            <div class="sr-edit-grid2">
+                <div class="form-group">
+                    <label class="form-label">Institution / College *</label>
+                    <select name="college" id="editCollegeSelect" class="form-select" required onchange="onCollegeChange(this.value)">
+                        <option value="">-- Select Institution --</option>
+                        {% for col_name in known_colleges %}
+                        <option value="{{ col_name }}" {% if cur_inst == col_name %}selected{% endif %}>{{ col_name }}</option>
+                        {% endfor %}
+                        <option value="Other" {% if is_other_col %}selected{% endif %}>Other Institution (Enter Name)</option>
+                    </select>
+                    <div id="editCustomCollegeWrap" style="display: {{ 'block' if is_other_col else 'none' }}; margin-top: 8px;">
+                        <input type="text" name="custom_college" id="editCustomCollegeInput" class="form-control"
+                               value="{{ cur_inst if is_other_col else '' }}" placeholder="Enter full college / university name">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Academic Session</label>
+                    <input type="text" name="academic_session" class="form-control"
+                           value="{{ identity.academic_session or '2026-27' }}" placeholder="e.g. 2026-27">
+                </div>
             </div>
 
-            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;">
+            <div id="privilegedNoticeBox" class="sr-verify-notice" style="display: none;"></div>
+
+            <!-- A. STUDENT FIELDS -->
+            <div id="studentFields" class="sr-role-section" style="display: none;">
+                <div class="sr-role-section-title">
+                    <i data-lucide="graduation-cap" style="width: 17px; height: 17px; color: #818CF8;"></i>
+                    <span>Student Academic Details</span>
+                </div>
+                <div class="sr-edit-grid2">
+                    <div class="form-group">
+                        <label class="form-label">Degree / Program *</label>
+                        <select name="degree" class="form-select" data-req="student">
+                            {% set cur_deg = identity.degree or 'B.Tech' %}
+                            {% for deg in ['B.Tech', 'B.E.', 'BCA', 'MCA', 'M.Tech', 'B.Sc', 'M.Sc', 'MBA', 'Diploma', 'Other'] %}
+                            <option value="{{ deg }}" {% if cur_deg == deg %}selected{% endif %}>{{ deg }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Department / Branch *</label>
+                        <select name="branch" class="form-select" data-req="student">
+                            {% set cur_br = identity.branch or user.branch or 'CSE' %}
+                            {% for br in ['CSE', 'IT', 'ECE', 'EE', 'ME', 'CE', 'AI & ML', 'Data Science', 'Other'] %}
+                            <option value="{{ br }}" {% if cur_br == br %}selected{% endif %}>{{ br }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Current Year *</label>
+                        <select name="year" class="form-select" data-req="student">
+                            {% set cur_yr = identity.year or user.year or '1st Year' %}
+                            {% for yr_label in ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'] %}
+                            <option value="{{ yr_label }}" {% if cur_yr == yr_label %}selected{% endif %}>{{ yr_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Current Semester *</label>
+                        <select name="semester" class="form-select" data-req="student">
+                            {% set cur_sem = identity.semester or user.semester or 1 %}
+                            {% for sem in range(1, 9) %}
+                            <option value="{{ sem }}" {% if cur_sem == sem %}selected{% endif %}>Semester {{ sem }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Admission Year</label>
+                        <input type="number" name="admission_year" class="form-control" min="1990" max="2040"
+                               value="{{ identity.admission_year or '' }}" placeholder="e.g. 2024">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Expected Graduation Year</label>
+                        <input type="number" name="graduation_year" class="form-control" min="1995" max="2045"
+                               value="{{ identity.graduation_year or '' }}" placeholder="e.g. 2028">
+                    </div>
+                </div>
+            </div>
+
+            <!-- B. TEACHER / FACULTY FIELDS -->
+            <div id="teacherFields" class="sr-role-section" style="display: none;">
+                <div class="sr-role-section-title">
+                    <i data-lucide="book-open-check" style="width: 17px; height: 17px; color: #38BDF8;"></i>
+                    <span>Teacher / Faculty Details</span>
+                </div>
+                <div class="sr-edit-grid2">
+                    <div class="form-group">
+                        <label class="form-label">Department *</label>
+                        <input type="text" name="teacher_department" class="form-control" data-req="teacher"
+                               value="{{ identity.department or user.branch or '' }}" placeholder="e.g. Computer Science & Engineering">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Faculty Position *</label>
+                        <input type="text" name="faculty_position" class="form-control" data-req="teacher"
+                               value="{{ identity.faculty_position or '' }}" placeholder="e.g. Assistant Professor">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Subjects Taught (comma-separated) *</label>
+                    <input type="text" name="subjects_taught" class="form-control" data-req="teacher"
+                           value="{{ identity.subjects | join(', ') if identity.subjects else '' }}"
+                           placeholder="e.g. Python, Data Structures, DBMS">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Years You Teach *</label>
+                    <div class="sr-year-check-grid">
+                        {% set t_yrs = identity.teaching_years or [] %}
+                        {% for y_num, y_lbl in [('1', '1st Year'), ('2', '2nd Year'), ('3', '3rd Year'), ('4', '4th Year')] %}
+                        <label class="sr-year-pill-label">
+                            <input type="checkbox" name="teaching_years" value="{{ y_num }}"
+                                   {% if (y_num in t_yrs) or (not t_yrs and y_num == '1') %}checked{% endif %}>
+                            <span>{{ y_lbl }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Semesters Taught (optional, comma-separated)</label>
+                    <input type="text" name="teaching_semesters" class="form-control"
+                           value="{{ identity.teaching_semesters | join(', ') if identity.teaching_semesters else '' }}"
+                           placeholder="e.g. 1, 3, 5">
+                </div>
+            </div>
+
+            <!-- C. HOD FIELDS -->
+            <div id="hodFields" class="sr-role-section" style="display: none;">
+                <div class="sr-role-section-title">
+                    <i data-lucide="shield" style="width: 17px; height: 17px; color: #A78BFA;"></i>
+                    <span>HOD Department Leadership Details</span>
+                </div>
+                <div class="sr-edit-grid2">
+                    <div class="form-group">
+                        <label class="form-label">Department Under Leadership *</label>
+                        <input type="text" name="hod_department" class="form-control" data-req="hod"
+                               value="{{ identity.department or user.hod_department or user.branch or '' }}"
+                               placeholder="e.g. Computer Science & Engineering">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Official Designation *</label>
+                        <input type="text" name="official_designation_hod" class="form-control" data-req="hod"
+                               value="{{ identity.official_designation or 'Head of Department' }}"
+                               placeholder="Head of Department">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Subjects Taught (optional, if HOD also teaches)</label>
+                    <input type="text" name="hod_subjects_taught" class="form-control"
+                           value="{{ identity.subjects | join(', ') if identity.subjects else '' }}"
+                           placeholder="e.g. Compiler Design, Operating Systems">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Teaching / Scope Years (optional)</label>
+                    <div class="sr-year-check-grid">
+                        {% set h_yrs = identity.teaching_years or [] %}
+                        {% for y_num, y_lbl in [('1', '1st Year'), ('2', '2nd Year'), ('3', '3rd Year'), ('4', '4th Year')] %}
+                        <label class="sr-year-pill-label">
+                            <input type="checkbox" name="hod_teaching_years" value="{{ y_num }}" {% if y_num in h_yrs %}checked{% endif %}>
+                            <span>{{ y_lbl }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- D. DIRECTOR / PRINCIPAL / ADMIN FIELDS -->
+            <div id="leadershipFields" class="sr-role-section" style="display: none;">
+                <div class="sr-role-section-title">
+                    <i data-lucide="building-2" style="width: 17px; height: 17px; color: #FBBF24;"></i>
+                    <span>Institutional Leadership Details</span>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Official Designation *</label>
+                    <input type="text" name="official_designation_leadership" id="leadershipOfficialInput" class="form-control" data-req="leadership"
+                           value="{{ identity.official_designation or '' }}"
+                           placeholder="e.g. Director / Principal">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Institution-Level Responsibilities</label>
+                    <textarea name="responsibilities" class="form-control" rows="2"
+                              placeholder="e.g. Overseeing academic quality, HOD appointments, and college-wide examinations.">{{ identity.responsibilities or '' }}</textarea>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 16px;">
+                <label class="form-label">Bio / Academic Summary</label>
+                <textarea name="bio" class="form-control" rows="3" placeholder="Briefly describe your academic or teaching focus...">{{ user.bio }}</textarea>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                 <a href="{{ url_for('profile.profile') }}" class="btn btn-secondary">Cancel</a>
-                <button type="submit" class="btn btn-primary">Save Changes</button>
+                <button type="submit" class="btn btn-primary" style="font-weight: 700;">Save Profile</button>
             </div>
         </form>
     </div>
 </div>
+
+<script>
+(function initEditProfileForm() {
+    const currentEffectiveDesig = {{ identity.designation | tojson }};
+    const isAdminUser = {{ 'true' if user.is_admin else 'false' }};
+    const noticeMessages = {
+        teacher: "Requires HOD verification: submitting Teacher designation notifies your college's Department HOD for approval before faculty permissions unlock.",
+        hod: "Requires Director / Admin verification: submitting HOD designation routes your request to your College Director and SkillRock Admin.",
+        director: "Requires SkillRock Admin verification: submitting Director designation sends your request to SkillRock Admin for institutional approval.",
+        principal: "Requires SkillRock Admin verification: submitting Principal designation sends your request to SkillRock Admin for institutional approval."
+    };
+
+    window.onCollegeChange = function(val) {
+        const wrap = document.getElementById("editCustomCollegeWrap");
+        const inp = document.getElementById("editCustomCollegeInput");
+        if (!wrap || !inp) return;
+        const isOther = (val === "Other");
+        wrap.style.display = isOther ? "block" : "none";
+        inp.required = isOther;
+    };
+
+    window.onDesignationChange = function(val) {
+        const groups = {
+            student: document.getElementById("studentFields"),
+            teacher: document.getElementById("teacherFields"),
+            hod: document.getElementById("hodFields"),
+            leadership: document.getElementById("leadershipFields")
+        };
+        const activeGroup = (val === "director" || val === "principal" || val === "admin") ? "leadership" : val;
+
+        Object.keys(groups).forEach(key => {
+            const el = groups[key];
+            if (!el) return;
+            const show = (key === activeGroup);
+            el.style.display = show ? "block" : "none";
+            el.querySelectorAll("[data-req]").forEach(inp => {
+                inp.required = show;
+            });
+        });
+
+        const offInput = document.getElementById("leadershipOfficialInput");
+        if (offInput && (val === "director" || val === "principal")) {
+            const cur = (offInput.value || "").trim().toLowerCase();
+            if (!cur || cur === "director" || cur === "principal") {
+                offInput.value = val === "principal" ? "Principal" : "Director";
+            }
+        }
+
+        const notice = document.getElementById("privilegedNoticeBox");
+        if (notice) {
+            if (!isAdminUser && noticeMessages[val] && val !== currentEffectiveDesig) {
+                notice.textContent = "⏳ " + noticeMessages[val];
+                notice.style.display = "block";
+            } else {
+                notice.style.display = "none";
+            }
+        }
+    };
+
+    const sel = document.getElementById("designationSelect");
+    if (sel) onDesignationChange(sel.value);
+    const colSel = document.getElementById("editCollegeSelect");
+    if (colSel) onCollegeChange(colSel.value);
+})();
+</script>
 {% endblock %}
