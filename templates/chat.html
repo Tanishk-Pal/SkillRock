@@ -68,10 +68,44 @@
     }
 
     .chat-search-wrap {
-        padding: 10px 14px;
-        border-bottom: 1px solid var(--border-color);
+        padding: 10px 14px 8px;
         background: var(--bg-card);
         position: relative;
+    }
+
+    /* Instagram-style Filter Pills */
+    .chat-filter-pills {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 2px 14px 10px;
+        border-bottom: 1px solid var(--border-color);
+        background: var(--bg-card);
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .chat-filter-pills::-webkit-scrollbar {
+        display: none;
+    }
+    .chat-filter-pill {
+        border: 1px solid var(--border-color);
+        background: var(--bg-elevated, var(--bg-page));
+        color: var(--text-secondary);
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 5px 13px;
+        border-radius: 9999px;
+        cursor: pointer;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: all 0.14s ease;
+    }
+    .chat-filter-pill.active {
+        background: rgba(99, 102, 241, 0.14);
+        color: var(--primary-action, #6366F1);
+        border-color: rgba(99, 102, 241, 0.35);
     }
 
     .chat-search-input {
@@ -579,17 +613,62 @@
             visibility: visible;
         }
         .chat-shell-wrap {
-            margin: -8px -10px 0;
+            margin: 0;
+            max-width: 100%;
         }
         .chat-layout {
             grid-template-columns: 1fr;
-            height: calc(100dvh - 122px);
-            min-height: 420px;
+            height: auto;
+            min-height: calc(100dvh - 120px);
             max-height: none;
             border-radius: 0;
-            border-left: none;
-            border-right: none;
+            border: none;
+            box-shadow: none;
             margin-bottom: 0;
+        }
+        .chat-sidebar {
+            border-right: none;
+        }
+        .chat-sidebar-header {
+            padding: 10px 14px 8px;
+            border-bottom: none;
+        }
+        .chat-sidebar-title {
+            font-size: 1.12rem;
+        }
+        .chat-search-wrap {
+            padding: 4px 14px 8px;
+        }
+        .chat-search-input {
+            padding: 8px 14px 8px 34px;
+            font-size: 0.88rem;
+        }
+        .chat-search-icon {
+            left: 25px;
+        }
+        .chat-contacts-list {
+            padding: 4px 0 12px;
+            gap: 0;
+        }
+        .contact-item {
+            padding: 9px 14px;
+            border-radius: 0;
+            border: none;
+            gap: 12px;
+        }
+        .contact-item.active {
+            background: rgba(99, 102, 241, 0.08);
+            border-color: transparent;
+        }
+        .contact-avatar {
+            width: 46px;
+            height: 46px;
+        }
+        .contact-name {
+            font-size: 0.9rem;
+        }
+        .contact-snippet {
+            font-size: 0.79rem;
         }
         .chat-layout:not(.mobile-thread-open) .chat-sidebar {
             display: flex;
@@ -597,20 +676,73 @@
         .chat-layout:not(.mobile-thread-open) .chat-main {
             display: none;
         }
+        /* Full-screen Instagram-like thread view on mobile */
         .chat-layout.mobile-thread-open {
-            height: calc(100dvh - 64px);
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            width: 100vw;
+            height: 100dvh;
+            min-height: 0;
+            max-height: 100dvh;
+            z-index: 10050;
+            margin: 0;
+            border-radius: 0;
+            border: none;
         }
         .chat-layout.mobile-thread-open .chat-sidebar {
             display: none;
         }
         .chat-layout.mobile-thread-open .chat-main {
             display: flex;
+            height: 100%;
+        }
+        .chat-header {
+            padding: 9px 12px;
+            gap: 8px;
+        }
+        .chat-header-user {
+            gap: 8px;
+        }
+        #activeHeaderAvatar {
+            width: 34px !important;
+            height: 34px !important;
+        }
+        .chat-header-name {
+            font-size: 0.92rem;
+        }
+        .chat-header-sub {
+            font-size: 0.7rem;
+        }
+        .chat-header-actions {
+            gap: 5px;
+        }
+        .chat-header-actions .btn {
+            font-size: 0.72rem !important;
+            padding: 5px 9px !important;
+        }
+        .chat-messages-container {
+            padding: 12px 12px 10px;
+            gap: 8px;
+        }
+        .chat-composer {
+            padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+        }
+        .composer-pill-wrap {
+            padding: 3px 5px 3px 14px;
+        }
+        .composer-send-btn {
+            height: 34px;
+            padding: 0 13px;
+            font-size: 0.82rem;
         }
         .mobile-back-btn {
             display: inline-flex !important;
+            padding: 6px 8px !important;
         }
         .msg-row {
-            max-width: 84%;
+            max-width: 82%;
         }
         .composer-input {
             font-size: 16px;
@@ -649,6 +781,12 @@
                 <div class="chat-search-wrap">
                     <i data-lucide="search" class="chat-search-icon"></i>
                     <input type="text" id="contactSearchInput" class="chat-search-input" placeholder="Search connections...">
+                </div>
+
+                <div class="chat-filter-pills" id="chatFilterPills">
+                    <button type="button" class="chat-filter-pill active" data-filter="all">All</button>
+                    <button type="button" class="chat-filter-pill" data-filter="unread">Unread</button>
+                    <button type="button" class="chat-filter-pill" data-filter="online">Online</button>
                 </div>
 
                 <div class="chat-contacts-list" id="contactsList">
@@ -813,6 +951,9 @@ document.addEventListener("DOMContentLoaded", () => {
             document.body.classList.add("chat-mobile-thread-open");
         } else {
             document.body.classList.remove("chat-mobile-thread-open");
+        }
+        if (typeof syncMobileThreadHeight === "function") {
+            syncMobileThreadHeight();
         }
     };
     syncMobileBodyState();
@@ -1377,22 +1518,65 @@ document.addEventListener("DOMContentLoaded", () => {
     const cleanupChatPolling = () => {
         clearInterval(pollInterval);
         document.removeEventListener("visibilitychange", onChatVisibilityChange);
-        document.body.classList.remove("chat-mobile-thread-open");
+        document.body.classList.remove("chat-mobile-thread-open", "chat-page-active");
+        if (window.visualViewport) {
+            window.visualViewport.removeEventListener("resize", syncMobileThreadHeight);
+        }
     };
+    document.body.classList.add("chat-page-active");
+
+    function syncMobileThreadHeight() {
+        const layout = document.getElementById("chatLayout");
+        if (!layout) return;
+        if (window.innerWidth <= 768 && layout.classList.contains("mobile-thread-open") && window.visualViewport) {
+            layout.style.height = window.visualViewport.height + "px";
+            layout.style.top = window.visualViewport.offsetTop + "px";
+            scrollToBottom(false);
+        } else {
+            layout.style.height = "";
+            layout.style.top = "";
+        }
+    }
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", syncMobileThreadHeight);
+    }
+    window.addEventListener("resize", syncMobileThreadHeight);
+    syncMobileThreadHeight();
+
     window.addEventListener("beforeunload", cleanupChatPolling, { once: true });
     window.addEventListener("skillrock:before-navigate", cleanupChatPolling, { once: true });
 
-    // Contact search filter
+    // Contact search & Instagram-style filter pills
+    let activeFilter = "all";
+    const applyContactFilters = () => {
+        const searchInput = document.getElementById("contactSearchInput");
+        const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
+        document.querySelectorAll(".contact-item").forEach(item => {
+            const name = item.getAttribute("data-name") || "";
+            const isUnread = item.classList.contains("has-unread");
+            const hasOnlineDot = !!item.querySelector(".contact-online-dot");
+            const matchSearch = !q || name.includes(q);
+            const matchTab =
+                activeFilter === "all" ||
+                (activeFilter === "unread" && isUnread) ||
+                (activeFilter === "online" && hasOnlineDot);
+            item.style.display = (matchSearch && matchTab) ? "flex" : "none";
+        });
+    };
+
     const searchInput = document.getElementById("contactSearchInput");
     if (searchInput) {
-        searchInput.addEventListener("input", () => {
-            const q = searchInput.value.trim().toLowerCase();
-            document.querySelectorAll(".contact-item").forEach(item => {
-                const name = item.getAttribute("data-name") || "";
-                item.style.display = name.includes(q) ? "flex" : "none";
-            });
-        });
+        searchInput.addEventListener("input", applyContactFilters);
     }
+
+    document.querySelectorAll("#chatFilterPills .chat-filter-pill").forEach(btn => {
+        btn.addEventListener("click", () => {
+            document.querySelectorAll("#chatFilterPills .chat-filter-pill").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            activeFilter = btn.getAttribute("data-filter") || "all";
+            applyContactFilters();
+        });
+    });
 });
 </script>
 {% endblock %}
