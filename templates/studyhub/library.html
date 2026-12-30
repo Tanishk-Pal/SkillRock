@@ -170,7 +170,14 @@
   </div>
   <div class="sh-grid">
     {% for m in recently_uploaded %}
-    <div class="sh-card">
+    <div class="sh-card"
+         data-material-id="{{ m.id }}"
+         data-title="{{ m.title }}"
+         data-subject="{{ m.subject_name }}"
+         data-size="{{ m.file_size_label }}"
+         data-mime="{{ m.file.mime_type or 'application/pdf' }}"
+         data-ext="{{ m.file.file_type or 'pdf' }}"
+         data-json-url="{{ url_for('studyhub.download_material', material_id=m.id, json=1) }}">
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
           <span class="sh-cat-badge">{{ m.material_type }}</span>
@@ -232,7 +239,14 @@
         </div>
         <div class="sh-grid">
           {% for m in items %}
-          <div class="sh-card">
+          <div class="sh-card"
+               data-material-id="{{ m.id }}"
+               data-title="{{ m.title }}"
+               data-subject="{{ m.subject_name }}"
+               data-size="{{ m.file_size_label }}"
+               data-mime="{{ m.file.mime_type or 'application/pdf' }}"
+               data-ext="{{ m.file.file_type or 'pdf' }}"
+               data-json-url="{{ url_for('studyhub.download_material', material_id=m.id, json=1) }}">
             <div>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
                 <span class="sh-cat-badge">{{ m.material_type }}</span>

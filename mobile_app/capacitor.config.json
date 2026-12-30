@@ -1,0 +1,38 @@
+{
+  "appId": "in.skillrock.twa",
+  "appName": "SkillRock",
+  "webDir": "www",
+  "server": {
+    "url": "https://skillrock.in",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "skillrock.in",
+      "*.skillrock.in",
+      "*.supabase.co"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0F172A"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#0F172A",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0F172A",
+      "overlaysWebView": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_skillrock",
+      "iconColor": "#6366F1"
+    }
+  }
+}

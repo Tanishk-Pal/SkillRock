@@ -130,7 +130,11 @@
             <div class="ts-cards-grid">
                 {% for item in highlighted_campus_tests %}
                 {% set a = item.assessment %}
-                <div style="background: rgba(15,23,42,0.9); border: 1.5px solid {% if item.status_badge == 'Live' %}rgba(16,185,129,0.5){% else %}rgba(99,102,241,0.3){% endif %}; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); transition: transform 0.2s, border-color 0.2s;">
+                <div data-native-test-id="{{ a.id }}"
+                     data-test-title="{{ a.title }}"
+                     data-subject="{{ a.subject_name }}"
+                     data-start-iso="{{ a.start_datetime.isoformat() if a.start_datetime else '' }}"
+                     style="background: rgba(15,23,42,0.9); border: 1.5px solid {% if item.status_badge == 'Live' %}rgba(16,185,129,0.5){% else %}rgba(99,102,241,0.3){% endif %}; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); transition: transform 0.2s, border-color 0.2s;">
                     <div>
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
                             <span style="background: rgba(99,102,241,0.2); color: #818CF8; font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 6px;">

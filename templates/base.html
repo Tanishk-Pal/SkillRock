@@ -2218,6 +2218,8 @@
     <!-- Ski: Grok-Inspired AI Study Partner & Motivation Mascot Floating Widget -->
     {% include "includes/ski_floating_widget.html" %}
 
+    <script src="{{ url_for('static', filename='js/native_android_bridge.js', v=static_v('js/native_android_bridge.js')) }}" defer></script>
+
     <div id="pageScriptsContainer">{% block scripts %}{% endblock %}</div>
 
 </body>

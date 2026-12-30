@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SkillRock — Offline StudyHub Vault</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0F172A;
+      --card: #1E293B;
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #6366F1;
+      --green: #10B981;
+      --amber: #F59E0B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px));
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.1rem;
+    }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--amber);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .badge.online {
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--green);
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h2 {
+      font-size: 1rem;
+      margin: 0 0 6px;
+    }
+    p {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-secondary {
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .doc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.55);
+      margin-top: 10px;
+    }
+    .doc-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .doc-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .doc-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .doc-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-xs {
+      padding: 6px 10px;
+      font-size: 0.76rem;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span>SkillRock Offline</span>
+    </div>
+    <span class="badge" id="netBadge">Offline Mode</span>
+  </div>
+
+  <div class="card">
+    <h2>No Internet Connection</h2>
+    <p>You can still read your downloaded StudyHub PDFs and notes stored on this device, or manage your local study reminders.</p>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" onclick="retryLive()">Retry Connection</button>
+      <button type="button" class="btn btn-secondary" onclick="scheduleStudyReminder()">Set 8:00 PM Reminder</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h2>Saved StudyHub Vault</h2>
+      <span style="font-size:0.75rem; color:var(--muted);" id="vaultStats">Checking device storage...</span>
+    </div>
+    <div id="offlineDocsList" style="margin-top: 8px;">
+      <p>Loading saved documents...</p>
+    </div>
+  </div>
+
+  <script>
+    const LIVE_URL = "https://skillrock.in";
+    const Cap = window.Capacitor || {};
+    const Plugins = Cap.Plugins || {};
+
+    function retryLive() {
+      window.location.href = LIVE_URL;
+    }
+
+    async function syncNetworkBadge() {
+      const badge = document.getElementById("netBadge");
+      try {
+        if (Plugins.Network) {
+          const st = await Plugins.Network.getStatus();
+          if (st.connected) {
+            badge.textContent = "Online Ready";
+            badge.classList.add("online");
+          } else {
+            badge.textContent = "Offline Mode";
+            badge.classList.remove("online");
+          }
+          Plugins.Network.addListener("networkStatusChange", (s) => {
+            if (s.connected) {
+              badge.textContent = "Back Online";
+              badge.classList.add("online");
+            } else {
+              badge.textContent = "Offline Mode";
+              badge.classList.remove("online");
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    async function loadOfflineVault() {
+      const listEl = document.getElementById("offlineDocsList");
+      const statsEl = document.getElementById("vaultStats");
+      try {
+        if (Plugins.SkillRockNative && Plugins.SkillRockNative.getDeviceDiagnostics) {
+          const diag = await Plugins.SkillRockNative.getDeviceDiagnostics();
+          if (diag && diag.freeMb) {
+            statsEl.textContent = `${diag.freeMb} MB free on device`;
+          }
+        }
+        let savedMeta = [];
+        if (Plugins.Preferences) {
+          const pref = await Plugins.Preferences.get({ key: "skillrock_offline_docs" });
+          if (pref && pref.value) savedMeta = JSON.parse(pref.value);
+        }
+        if (!Array.isArray(savedMeta) || savedMeta.length === 0) {
+          listEl.innerHTML = "<p>No StudyHub notes saved for offline reading yet. Open StudyHub while online and tap <strong>Save Offline</strong> on any PDF or note.</p>";
+          return;
+        }
+        listEl.innerHTML = "";
+        savedMeta.forEach((doc, idx) => {
+          const row = document.createElement("div");
+          row.className = "doc-item";
+          row.innerHTML = `
+            <div class="doc-meta">
+              <div class="doc-title"></div>
+              <div class="doc-sub"></div>
+            </div>
+            <div class="doc-actions">
+              <button type="button" class="btn btn-primary btn-xs">Open</button>
+              <button type="button" class="btn btn-secondary btn-xs">Share</button>
+              <button type="button" class="btn btn-secondary btn-xs">Delete</button>
+            </div>
+          `;
+          row.querySelector(".doc-title").textContent = doc.title || doc.fileName || "Study Note";
+          row.querySelector(".doc-sub").textContent = [doc.subject || "StudyHub", doc.sizeLabel || ""].filter(Boolean).join(" • ");
+          const btns = row.querySelectorAll("button");
+          btns[0].onclick = () => openSavedDoc(doc);
+          btns[1].onclick = () => shareSavedDoc(doc);
+          btns[2].onclick = () => deleteSavedDoc(idx, doc);
+          listEl.appendChild(row);
+        });
+      } catch (err) {
+        listEl.innerHTML = `<p>Could not read local storage: ${err.message || err}</p>`;
+      }
+    }
+
+    async function openSavedDoc(doc) {
+      try {
+        if (Plugins.SkillRockNative && Plugins.SkillRockNative.openLocalFile) {
+          await Plugins.SkillRockNative.openLocalFile({
+            relativePath: doc.relativePath,
+            mimeType: doc.mimeType || "application/pdf"
+          });
+          return;
+        }
+        await shareSavedDoc(doc);
+      } catch (err) {
+        if (Plugins.Toast) await Plugins.Toast.show({ text: "No PDF viewer app found or file missing." });
+      }
+    }
+
+    async function shareSavedDoc(doc) {
+      try {
+        if (Plugins.Filesystem && Plugins.Share) {
+          const uriRes = await Plugins.Filesystem.getUri({
+            path: doc.relativePath,
+            directory: "DATA"
+          });
+          await Plugins.Share.share({
+            title: doc.title || "SkillRock Study Material",
+            url: uriRes.uri
+          });
+        }
+      } catch (err) {}
+    }
+
+    async function deleteSavedDoc(idx, doc) {
+      try {
+        if (Plugins.Filesystem) {
+          await Plugins.Filesystem.deleteFile({ path: doc.relativePath, directory: "DATA" }).catch(() => {});
+        }
+        if (Plugins.Preferences) {
+          const pref = await Plugins.Preferences.get({ key: "skillrock_offline_docs" });
+          const arr = pref && pref.value ? JSON.parse(pref.value) : [];
+          const next = arr.filter((_, i) => i !== idx);
+          await Plugins.Preferences.set({ key: "skillrock_offline_docs", value: JSON.stringify(next) });
+        }
+        loadOfflineVault();
+      } catch (err) {}
+    }
+
+    async function scheduleStudyReminder() {
+      try {
+        if (!Plugins.LocalNotifications) return;
+        const perm = await Plugins.LocalNotifications.requestPermissions();
+        if (perm.display !== "granted") {
+          if (Plugins.Toast) await Plugins.Toast.show({ text: "Please allow notification permission in Android settings." });
+          return;
+        }
+        await Plugins.LocalNotifications.schedule({
+          notifications: [{
+            id: 8001,
+            title: "SkillRock Daily Study Reminder",
+            body: "Time to review your StudyHub notes and practice a unit test!",
+            schedule: { on: { hour: 20, minute: 0 }, repeats: true, allowWhileIdle: true },
+            channelId: "skillrock_study"
+          }]
+        });
+        if (Plugins.Toast) await Plugins.Toast.show({ text: "Daily 8:00 PM Study Reminder enabled!" });
+      } catch (err) {}
+    }
+
+    syncNetworkBadge();
+    loadOfflineVault();
+  </script>
+</body>
+</html>
