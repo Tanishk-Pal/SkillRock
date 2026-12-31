@@ -466,6 +466,12 @@ def create_app(config_class=Config):
     def root_courses():
         return redirect(url_for("learning.courses_list"))
 
+    # Public Privacy Policy (Required for Mobile App Stores & Google OAuth)
+    @app.route("/privacy-policy")
+    @app.route("/privacy")
+    def privacy_policy():
+        return render_template("privacy_policy.html")
+
     # Lightweight Health Check Endpoint for Keep-Alive & Monitoring (Uptime pings)
     @app.route("/healthz", methods=["GET", "HEAD"])
     @app.route("/health", methods=["GET", "HEAD"])
